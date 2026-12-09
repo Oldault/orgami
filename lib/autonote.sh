@@ -65,6 +65,46 @@ autonote_id() {
   echo "$try"
 }
 
+# autonote_write <dir> <body> <repo> <topic> <tag> [<front matter line>...] —
+# one drafted note written into <dir>, its path on stdout. Shared by note-auto
+# and `orgami threads`, so a draft has one shape whichever reader wrote it; the
+# extra lines are what a reader adds about where the note came from. The
+# caller has screened the body. Written beside its final name and moved, so an
+# interrupted run never leaves half a note for `orgami drafts` to show.
+autonote_write() {
+  local dest=$1 body=$2 repo=$3 topic=$4 tag=$5 author stamp id file tmp line
+  shift 5
+  author=$(notes_author)
+  stamp=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+  id=$(autonote_id "$dest" "$(date -u +%Y%m%d-%H%M%S)-$author" "$(head -1 <<<"$body")")
+  file="$dest/$id.md"
+  tmp=$(mktemp "$dest/.draft.XXXXXX") || return 1
+  # mktemp makes it 600; a note written directly honoured the umask.
+  chmod "$(printf '%03o' $((0666 & ~0$(umask))))" "$tmp" 2>/dev/null || true
+
+  if ! {
+    echo "---"
+    echo "id: $id"
+    echo "author: $author"
+    echo "date: $stamp"
+    [[ -z $repo ]] || echo "repo: $repo"
+    [[ -z $topic ]] || echo "topic: $topic"
+    echo "tags: [$tag]"
+    echo "auto: true"
+    for line in "$@"; do
+      echo "$line"
+    done
+    echo "---"
+    echo
+    echo "$body"
+  } >"$tmp" || ! mv "$tmp" "$file"; then
+    rm -f "$tmp"
+    return 1
+  fi
+
+  echo "$file"
+}
+
 # orgami note-auto <transcript> [<cwd>] — runs detached from the hook.
 cmd_note_auto() {
   local transcript=${1:-} where=${2:-$PWD}
@@ -166,27 +206,7 @@ cmd_note_auto() {
   fi
   mkdir -p "$dest"
 
-  local author stamp id file
-  author=$(notes_author)
-  stamp=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-  id=$(autonote_id "$dest" "$(date -u +%Y%m%d-%H%M%S)-$author" "$(head -1 <<<"$body")")
-  file="$dest/$id.md"
-
-  {
-    echo "---"
-    echo "id: $id"
-    echo "author: $author"
-    echo "date: $stamp"
-    [[ -n $repo ]] && echo "repo: $repo"
-    [[ -n $topic ]] && echo "topic: $topic"
-    echo "tags: [$tag]"
-    echo "auto: true"
-    echo "---"
-    echo
-    echo "$body"
-  } >"$file"
-
-  echo "$file"
+  autonote_write "$dest" "$body" "$repo" "$topic" "$tag" || return 0
 
   # The instance that completes a procedure writes the procedure. Only from a
   # kept note — a draft nobody has looked at yet is not evidence of anything.
