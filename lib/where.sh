@@ -131,26 +131,26 @@ _where_patch_ids() {
 # the PR's net diff, capped at 100 files: a commit touching a file outside it
 # (one a later commit reverted, or the 101st) could never match by patch.
 _where_local() {
-  local subject=$1 c parents body lines=""
+  local subject=$1 c parents lines=$WHERE_TMP/local.lines body=$WHERE_TMP/local.body
+  : >"$lines"
   while IFS= read -r c; do
     [[ -n $c ]] || continue
     if ! _where_git cat-file -e "$c^{commit}" 2>/dev/null; then
-      lines+=$(jq -nc --arg c "$c" '{c: $c, missing: true}')$'\n'
+      jq -nc --arg c "$c" '{c: $c, missing: true}' >>"$lines"
       continue
     fi
     parents=$(_where_git rev-list --parents -n 1 "$c" 2>/dev/null) || parents=""
     if [[ $(wc -w <<<"$parents") -gt 2 ]]; then
-      lines+=$(jq -nc --arg c "$c" '{c: $c, merge: true}')$'\n'
+      jq -nc --arg c "$c" '{c: $c, merge: true}' >>"$lines"
       continue
     fi
-    body=$(_where_git log -1 --format=%B "$c" 2>/dev/null) || body=""
-    lines+=$(_where_git diff-tree --no-commit-id --name-only -r --root "$c" 2>/dev/null |
-      jq -Rsc --arg c "$c" --arg b "$body" '{c: $c, paths: (split("\n") | map(select(length > 0))),
-        named: [$b | scan("cherry picked from commit ([0-9a-f]{7,40})") | .[0]]}')$'\n'
+    _where_git log -1 --format=%B "$c" >"$body" 2>/dev/null || : >"$body"
+    _where_git diff-tree --no-commit-id --name-only -r --root "$c" 2>/dev/null |
+      jq -Rsc --arg c "$c" --rawfile b "$body" '{c: $c, paths: (split("\n") | map(select(length > 0))),
+        named: [$b | scan("cherry picked from commit ([0-9a-f]{7,40})") | .[0]]}' >>"$lines"
   done < <(jq -r '.candidates[]' <<<"$subject")
-  jq -c --arg l "$lines" '
-    [$l | split("\n")[] | select(length > 0) | fromjson] as $c
-    | ([$c[] | select(.merge) | .c]) as $merges
+  jq -c --slurpfile c "$lines" '
+    ([$c[] | select(.merge) | .c]) as $merges
     | ([$c[] | select(.paths) | .paths[]] | unique) as $paths
     | .merges = $merges
     | .missing_local = [$c[] | select(.missing) | .c]
@@ -197,10 +197,10 @@ _where_subject() {
 
   _where_valid_branch "$ref" || die "'$ref' is neither a PR number, a sha nor a branch name"
   if [[ $ref =~ ^[0-9a-f]{7,40}$ ]] && sha=$(_where_git rev-parse --verify -q "$ref^{commit}" 2>/dev/null); then
-    paths=$(_where_git diff-tree --no-commit-id --name-only -r --root "$sha" | jq -Rsc 'split("\n") | map(select(length > 0))')
-    jq -nc --arg ref "$ref" --arg sha "$sha" --argjson paths "$paths" \
-      --argjson start "$(_where_git log -1 --format=%ct "$sha")" '
-      {kind: "sha", ref: $ref, sha: $sha, tips: [$sha], candidates: [$sha], paths: $paths, start: $start}'
+    _where_git diff-tree --no-commit-id --name-only -r --root "$sha" |
+      jq -Rsc --arg ref "$ref" --arg sha "$sha" --argjson start "$(_where_git log -1 --format=%ct "$sha")" '
+      {kind: "sha", ref: $ref, sha: $sha, tips: [$sha], candidates: [$sha],
+       paths: (split("\n") | map(select(length > 0))), start: $start}'
     return 0
   fi
 
@@ -233,14 +233,14 @@ _where_subject() {
     )
   fi
   ((${#own[@]})) || own=("$tip")
-  paths=$(for c in "${own[@]}"; do _where_git diff-tree --no-commit-id --name-only -r --root "$c"; done |
-    jq -Rsc 'split("\n") | map(select(length > 0)) | unique')
-  jq -nc --arg ref "${ref#origin/}" --arg tip "$tip" --arg base "$best" --argjson paths "$paths" \
-    --argjson start "$(_where_git log -1 --format=%ct "${own[${#own[@]}-1]}")" --argjson max "$max_ahead" \
-    --args '
-    {kind: "branch", ref: $ref, sha: $tip, base: (if $base == "" then null else $base end), max_ahead: $max,
-     tips: [$tip], candidates: $ARGS.positional, commits: $ARGS.positional, paths: $paths, start: $start}' \
-    "${own[@]}"
+  printf '%s\n' "${own[@]}" >"$WHERE_TMP/own"
+  for c in "${own[@]}"; do _where_git diff-tree --no-commit-id --name-only -r --root "$c"; done |
+    jq -Rsc --arg ref "${ref#origin/}" --arg tip "$tip" --arg base "$best" --rawfile own "$WHERE_TMP/own" \
+      --argjson start "$(_where_git log -1 --format=%ct "${own[${#own[@]}-1]}")" --argjson max "$max_ahead" '
+    ($own | split("\n") | map(select(length > 0))) as $own
+    | {kind: "branch", ref: $ref, sha: $tip, base: (if $base == "" then null else $base end), max_ahead: $max,
+       tips: [$tip], candidates: $own, commits: $own, paths: (split("\n") | map(select(length > 0)) | unique),
+       start: $start}'
 }
 
 # _where_one_trunk <n> <trunk> <subject> <candidate patch ids> — the evidence
@@ -249,11 +249,13 @@ _where_subject() {
 # files: bash drops NUL bytes from a variable.
 _where_one_trunk() {
   local n=$1 t=$2 subject=$3 cand_ids=$4 since tip anc="" alts matches="" tids origins="" c x covered=false patched=false
-  local m=$WHERE_TMP/markers-$n s=$WHERE_TMP/subjects-$n
+  local m=$WHERE_TMP/markers-$n s=$WHERE_TMP/subjects-$n o=$WHERE_TMP/origins-$n p=$WHERE_TMP/patches-$n
   local -a paths=() cands=()
   local r=refs/remotes/origin/$t
   : >"$m"
   : >"$s"
+  : >"$o"
+  : >"$p"
   since=$(jq -r '.since' <<<"$subject")
   if ! _where_has_trunk "$t"; then
     jq -nc --arg t "$t" --arg s "$since" '{trunk: $t, exists: false, since: $s}'
@@ -279,18 +281,24 @@ _where_one_trunk() {
     done < <(jq -r '.named[]? | [.candidate, .sha] | @tsv' <<<"$subject")
     # Whole when the merge or squash commit is carried, or every one of the
     # change's own commits is; else the patch search looks for the rest.
-    covered=$(jq -nr --rawfile m "$m" --arg o "$origins" --argjson s "$subject" '
-      def same($a; $b): ($a | startswith($b)) or ($b | startswith($a));
+    printf '%s' "$origins" >"$o"
+    covered=$(jq -r --rawfile m "$m" --rawfile o "$o" '
+      . as $s
+      | def same($a; $b): ($a | startswith($b)) or ($b | startswith($a));
       ([$m | scan("cherry picked from commit ([0-9a-f]{7,40})") | .[0]]
        + [$o | split("\n")[] | select(length > 0) | split(" ")[0]]) as $hit
       | def hit($c): any($hit[]; same(.; $c));
       ($s.merge_commit != null and hit($s.merge_commit))
-      or ((($s.units // []) | length) > 0 and all($s.units[]; hit(.)))')
+      or ((($s.units // []) | length) > 0 and all($s.units[]; hit(.)))' <<<"$subject")
   fi
   if [[ -z $anc && $covered != true && -n $cand_ids ]]; then
     mapfile -t paths < <(jq -r '.paths[]' <<<"$subject")
     # Limited to the subject's paths: from seconds per trunk to well under one,
     # and a commit that carries the patch among other changes still matches.
+    # A change with more paths than one exec takes (a branch cut from an
+    # unrelated trunk lists every file) is searched without the limit: slower,
+    # never an "Argument list too long".
+    (($(printf '%s\n' "${paths[@]}" | wc -c) < 65536)) || paths=(.)
     if ((${#paths[@]})); then
       patched=true
       tids=$(_where_git log -p --no-merges --no-ext-diff --since="$since" "$r" -- "${paths[@]}" 2>/dev/null |
@@ -298,14 +306,15 @@ _where_one_trunk() {
       matches=$(awk 'NR == FNR { c[$1] = $2; next } ($1 in c) { print c[$1], $2 }' \
         <(printf '%s\n' "$cand_ids") <(printf '%s\n' "$tids"))
       if [[ -n $matches ]]; then
-        # shellcheck disable=SC2046 # one sha per word, by construction
-        _where_git log --no-walk=unsorted --format='%x1e%H%x00%s%x00' $(awk '{ print $2 }' <<<"$matches") \
+        printf '%s\n' "$matches" >"$p"
+        awk '{ print $2 }' "$p" | _where_git log --no-walk=unsorted --stdin --format='%x1e%H%x00%s%x00' \
           >"$s" 2>/dev/null || : >"$s"
       fi
     fi
   fi
-  jq -nc --arg t "$t" --arg s "$since" --arg anc "$anc" --rawfile m "$m" --arg p "${matches-}" --rawfile subj "$s" \
-    --arg o "$origins" --argjson patched "$patched" '
+  printf '%s' "$origins" >"$o"
+  jq -nc --arg t "$t" --arg s "$since" --arg anc "$anc" --rawfile m "$m" --rawfile p "$p" --rawfile subj "$s" \
+    --rawfile o "$o" --argjson patched "$patched" '
     {trunk: $t, exists: true, since: $s, ancestor: (if $anc == "" then null else $anc end),
      markers: $m, origins: [$o | split("\n")[] | select(length > 0) | split(" ") | {candidate: .[0], sha: .[1]}],
      patches: $p, patch_subjects: $subj, patch_searched: $patched}'
@@ -319,11 +328,13 @@ _where_reading() {
   fi
 }
 
-# _where_render <facts> — where.jq over the gathered facts, as text or JSON.
+# _where_render <facts file> — where.jq over the gathered facts, as text or
+# JSON. The facts hold whole commit logs, so they travel as a file: as one
+# argument they pass exec's 128 KiB limit on a busy trunk.
 _where_render() {
   local facts=$1 people
   people=$(_now_people)
-  jq -n -r -L "$ROOT/lib" --argjson facts "$facts" --slurpfile reading "$(_where_reading)" \
+  jq -n -r -L "$ROOT/lib" --slurpfile facts "$facts" --slurpfile reading "$(_where_reading)" \
     --argjson cfg "$NOW_CFG" --argjson people "$people" --argjson now "$(now_epoch)" \
     --arg org "$ORG" --arg mode "$WHERE_OUT" -f "$ROOT/lib/where.jq" ||
     die "could not assemble the answer — rerun with the same arguments and --json to see the facts"
@@ -345,7 +356,7 @@ _where_fetch_facts() {
 }
 
 _where_ref() {
-  local ref=$1 fetched=$2 subject cand_ids i trunk_facts
+  local ref=$1 fetched=$2 subject cand_ids i
   local -a cands=()
   subject=$(_where_subject "$ref") || exit 1
   # Every search goes back to one day before the change began: a port is made
@@ -355,9 +366,13 @@ _where_ref() {
   subject=$(_where_local "$subject")
   mapfile -t cands < <(jq -r '.candidates[]' <<<"$subject")
   cand_ids=$(_where_patch_ids "${cands[@]}")
-  trunk_facts=$(for i in "${!WHERE_TRUNKS[@]}"; do _where_one_trunk "$i" "${WHERE_TRUNKS[i]}" "$subject" "$cand_ids"; done | jq -sc .)
-  _where_render "$(jq -nc --argjson s "$subject" --argjson tr "$trunk_facts" --arg repo "$WHERE_REPO" \
-    --argjson fetch "$(_where_fetch_facts "$fetched" "${WHERE_TRUNKS[@]}")" '{kind: $s.kind, repo: $repo, subject: $s, trunks: $tr, fetch: $fetch}')"
+  for i in "${!WHERE_TRUNKS[@]}"; do _where_one_trunk "$i" "${WHERE_TRUNKS[i]}" "$subject" "$cand_ids"; done |
+    jq -sc . >"$WHERE_TMP/trunks.json"
+  printf '%s\n' "$subject" >"$WHERE_TMP/subject.json"
+  jq -nc --slurpfile s "$WHERE_TMP/subject.json" --slurpfile tr "$WHERE_TMP/trunks.json" --arg repo "$WHERE_REPO" \
+    --argjson fetch "$(_where_fetch_facts "$fetched" "${WHERE_TRUNKS[@]}")" \
+    '{kind: $s[0].kind, repo: $repo, subject: $s[0], trunks: $tr[0], fetch: $fetch}' >"$WHERE_TMP/facts.json"
+  _where_render "$WHERE_TMP/facts.json"
 }
 
 # --gap A B: the commits on A, within --since, that B holds by no ancestry,
@@ -371,7 +386,8 @@ _where_ref() {
 # A's side instead — a cherry-pick keeps the original's author date, and the
 # original was committed no earlier than that.
 _where_gap() {
-  local from=$1 to=$2 days=$3 fetched=$4 since log bmarks named onb="" s oldest horizon same
+  local from=$1 to=$2 days=$3 fetched=$4 since log bmarks named s oldest horizon
+  local same=$WHERE_TMP/gap.same onb=$WHERE_TMP/gap.onb
   local fr=refs/remotes/origin/$from tr=refs/remotes/origin/$to
   for s in "$from" "$to"; do
     _where_has_trunk "$s" || die "origin/$s is not in $WHERE_CO — run: git -C $WHERE_CO fetch origin $s"
@@ -383,22 +399,24 @@ _where_gap() {
   oldest=$(_where_git log --no-merges --since="$since" --format=%at "$tr..$fr" | sort -n | head -n 1)
   horizon=$(jq -nr --arg since "$since" --arg o "$oldest" \
     '[($since | fromdate), ($o | tonumber? // empty)] | min - 86400 | todate')
-  same=$(awk 'NR == FNR { b[$1]; next } ($1 in b) { print $2 }' \
+  awk 'NR == FNR { b[$1]; next } ($1 in b) { print $2 }' \
     <(_where_git log -p --no-merges --no-ext-diff --since="$horizon" "$fr..$tr" | git patch-id --stable) \
-    <(_where_git log -p --no-merges --no-ext-diff --since="$since" "$tr..$fr" | git patch-id --stable))
+    <(_where_git log -p --no-merges --no-ext-diff --since="$since" "$tr..$fr" | git patch-id --stable) >"$same"
   _where_git log "refs/remotes/origin/$to" --since="$since" -E --grep='cherry picked from commit [0-9a-f]{7}' \
     --format='%x1e%H%x00%B' >"$bmarks"
   named=$(jq -Rsr '[scan("cherry picked from commit ([0-9a-f]{7,40})")[0]] | unique | .[]' "$log")
+  : >"$onb"
   while IFS= read -r s; do
     [[ -n $s ]] || continue
-    if _where_git merge-base --is-ancestor "$s" "refs/remotes/origin/$to" 2>/dev/null; then onb+="$s"$'\n'; fi
+    if _where_git merge-base --is-ancestor "$s" "refs/remotes/origin/$to" 2>/dev/null; then printf '%s\n' "$s" >>"$onb"; fi
   done <<<"$named"
-  _where_render "$(jq -nc --arg from "$from" --arg to "$to" --arg since "$since" --argjson days "$days" \
-    --rawfile log "$log" --rawfile bm "$bmarks" --arg onb "$onb" --arg repo "$WHERE_REPO" --arg same "$same" \
+  jq -nc --arg from "$from" --arg to "$to" --arg since "$since" --argjson days "$days" \
+    --rawfile log "$log" --rawfile bm "$bmarks" --rawfile onb "$onb" --arg repo "$WHERE_REPO" --rawfile same "$same" \
     --argjson fetch "$(_where_fetch_facts "$fetched" "$from" "$to")" '
     {kind: "gap", repo: $repo, from: $from, to: $to, since: $since, days: $days,
      log: $log, same_patch: ($same | split("\n") | map(select(length > 0))), to_markers: $bm,
-     named_on_to: ($onb | split("\n") | map(select(length > 0))), fetch: $fetch}')"
+     named_on_to: ($onb | split("\n") | map(select(length > 0))), fetch: $fetch}' >"$WHERE_TMP/facts.json"
+  _where_render "$WHERE_TMP/facts.json"
 }
 
 cmd_where() {

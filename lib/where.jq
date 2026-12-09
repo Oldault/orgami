@@ -1,5 +1,5 @@
 # Which trunk holds a change, from the facts lib/where.sh gathered:
-#   jq -n -r -L lib --argjson facts F --slurpfile reading R --argjson cfg C
+#   jq -n -r -L lib --slurpfile facts F --slurpfile reading R --argjson cfg C
 #      --argjson people P --argjson now N --arg org O --arg mode text|json
 #      -f lib/where.jq
 #
@@ -219,6 +219,9 @@ def _w_gap_answer($facts):
              + ["limits: \(_w_limits)"]
              | join("\n"));
 
-($reading[0] // {}) as $r
+# where.sh hands the facts over as a file (--slurpfile); run by hand they may
+# come as --argjson. Either way they are one object.
+($facts | if type == "array" then .[0] else . end) as $facts
+| ($reading[0] // {}) as $r
 | (if $facts.kind == "gap" then _w_gap_answer($facts) else _w_ref_answer($facts; $r) end)
 | if $mode == "json" then . else .text end

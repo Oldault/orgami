@@ -452,4 +452,37 @@ check "--gap, an original older than the window: not missing" \
 check "--gap, an original older than the window: counted as same patch" \
   "$(jq -r '.dropped.same_patch >= 1' <<<"$out")" true
 
+# Large facts reach jq through files, never argv, which exec caps at 128 KiB a
+# string: a trunk with a busy week (here 300 commits with long bodies, on a
+# history main does not share) and a change that touches 1,500 files.
+bulk_body=$(printf 'x%.0s' {1..600})
+{
+  for ((i = 1; i <= 300; i++)); do
+    msg="bulk $i"$'\n\n'"$bulk_body"
+    printf 'commit refs/heads/bulk\nauthor Bob <bob@example.com> %s +0000\ncommitter Bob <bob@example.com> %s +0000\n' \
+      $((ORGAMI_NOW_EPOCH - 86400 + i)) $((ORGAMI_NOW_EPOCH - 86400 + i))
+    printf 'data %s\n%s\n' "${#msg}" "$msg"
+    printf 'M 644 inline bulk.txt\ndata %s\n%s\n' "${#i}" "$i"
+  done
+} | g fast-import --quiet
+g push -q origin bulk
+run_in "$co" --gap bulk main --since 3d --no-fetch --json
+check "--gap, a busy trunk: answers" "$rc" 0
+check "--gap, a busy trunk: every commit listed" "$(jq '.missing | length' <<<"$out")" 300
+hasnt "--gap, a busy trunk: no argument list error" "$err" "Argument list too long"
+
+g checkout -q -b wide origin/main
+wide=$(printf 'w%.0s' {1..90})
+mkdir -p "$co/$wide"
+for ((i = 0; i < 1500; i++)); do echo "$i" >"$co/$wide/file-$i.ts"; done
+g add -A
+at 2026-12-08T10:00:00Z g commit -q -m "touch every file"
+g push -q origin wide
+run_in "$co" wide --on staging --no-fetch --json
+check "a change with 1,500 paths: answers" "$rc" 0
+check "a change with 1,500 paths: every path kept" "$(jq '.subject.paths | length' <<<"$out")" 1500
+check "a change with 1,500 paths: judged" "$(jq -r '.trunks[0].status' <<<"$out")" not_found
+hasnt "a change with 1,500 paths: no argument list error" "$err" "Argument list too long"
+g checkout -q main
+
 exit $fail
