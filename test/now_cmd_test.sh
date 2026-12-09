@@ -81,8 +81,13 @@ if [[ $1 == api && $2 == repos/acme/* && $2 != */activity* && $2 != */compare/* 
 fi
 
 if [[ $1 == api && $2 == graphql ]] && has 'query=@*/now.graphql' "$@"; then
+  [[ -z ${BUDGET_LOG-} ]] || echo "${NOW_SOURCE_BUDGET-unset}" >>"$BUDGET_LOG"
   [[ -z ${GH_FAIL_PRS-} ]] || { echo "gh: HTTP 502: Bad Gateway" >&2; exit 1; }
-  cat "$FX/search.json"
+  if [[ -n ${GH_PRS_UNREAD-} && "$*" == *"repo:acme/$GH_PRS_UNREAD"* ]]; then
+    echo "gh: The listed users and repositories cannot be searched either because the resources do not exist or you do not have permission to view them." >&2
+    exit 1
+  fi
+  jq --argjson n "${GH_PRS_COUNT:-3}" '.data.search.issueCount = $n' "$FX/search.json"
   exit 0
 fi
 
@@ -245,6 +250,11 @@ bad "an unknown kind" '{"kinds": {"hotfix": ["^hf/"]}}' "unknown key kinds.hotfi
 bad "a machine key" '{"me": "alice"}' "me is set per machine"
 bad "a checkouts key" '{"checkouts": {"shop": "/x"}}' "checkouts is set per machine"
 bad "a token" '{"slack": {"channel": "C000TEST", "token": "xoxb-1"}}' "a token never goes in the team file"
+bad "a token pasted as token_env" '{"slack": {"channel": "C000TEST", "token_env": "xoxb-1-SLACK"}}' \
+  "a token never goes in the team file"
+bad "a token pasted as token_file" '{"slack": {"channel": "C000TEST", "token_file": "xoxp-2-slack"}}' \
+  "a token never goes in the team file"
+bad "a token under any key" '{"labels": {"agent": ["xoxe-3"]}}' "a token never goes in the team file"
 bad "a bad repo name" '{"repos": ["shop; rm"]}' "'shop; rm' is not a GitHub repository name"
 bad "a bad alias" '{"aliases": {"old shop": "shop"}}' "'old shop' is not a GitHub repository name"
 bad "a wrong type" '{"window_hours": "48"}' "window_hours must be a whole number"
@@ -266,7 +276,10 @@ check "--from: machine keys kept (checkouts)" "$(cfg_of '.now.checkouts')" '{"sh
 check "--from: zones imported" "$(cfg_of '.now.zones[0].name')" '"rbac registry"'
 
 jq '.trunks = ["main"] | del(.zones)' "$fx/team.json" >"$tmp/team2.json"
+# now.publish has no flag; whoever set it by hand keeps it through a re-import.
+jq '.now.publish = true' "$ORGAMI_HOME/acme/config.json" >"$tmp/cfg.json" && mv "$tmp/cfg.json" "$ORGAMI_HOME/acme/config.json"
 run now --setup --from "$tmp/team2.json" --me alice
+check "re-import: publish kept" "$(cfg_of '.now.publish')" true
 check "re-import: trunks replaced" "$(cfg_of '.now.trunks')" '["main"]'
 check "re-import: a key the file dropped is gone" "$(cfg_of '.now.zones')" null
 check "re-import: checkouts kept" "$(cfg_of '.now.checkouts.shop')" '"~/code/shop"'
@@ -367,6 +380,38 @@ GH_FAIL_PRS=1 run now --refresh --quiet
 check "PR search failing: errors[] names prs" "$(jq -c '[.errors[] | .source]' "$NOW/now.json")" '["prs"]'
 check "PR search failing: prs not ok" "$(jq .sources.prs.ok "$NOW/now.json")" false
 
+# A repository GitHub refuses to search is unread on its own: an errors[]
+# entry naming it, its count unknown, the other repository's PRs kept.
+cp "$ORGAMI_HOME/acme/config.json" "$tmp/cfg-before.json"
+jq '.now.repos += ["web"]' "$tmp/cfg-before.json" >"$ORGAMI_HOME/acme/config.json"
+GH_PRS_UNREAD=web run now --refresh --json
+check "unsearchable repo: exit 0" "$rc" 0
+check "unsearchable repo: errors[] names it" "$(jq -c '[.errors[] | select(.source | startswith("prs")) | .source]' "$NOW/now.json")" '["prs web"]'
+has "unsearchable repo: with what to check" "$(jq -r '.errors[] | select(.source == "prs web") | .message' "$NOW/now.json")" \
+  "GitHub cannot search acme/web (deleted, renamed or SSO) — check now.repos"
+check "unsearchable repo: listed in sources.prs" "$(jq -c '.sources.prs | [.ok, .unreadable]' "$NOW/now.json")" '[true,["web"]]'
+check "unsearchable repo: only its count is unknown" "$(jq -c '[.header.repos[] | [.repo, .prs]]' <<<"$out")" '[["shop",3],["web",null]]'
+cp "$tmp/cfg-before.json" "$ORGAMI_HOME/acme/config.json"
+
+GH_PRS_COUNT=1500 run now --refresh
+check "PR search cut: sources.prs.truncated" "$(jq .sources.prs.truncated "$NOW/now.json")" true
+has "PR search cut: said in the view" "$out" "The open-PR search matched more than GitHub returns; some open PRs are missing."
+run now --refresh
+check "PR search whole: not truncated" "$(jq .sources.prs.truncated "$NOW/now.json")" false
+hasnt "PR search whole: nothing said" "$out" "open-PR search matched"
+
+# Each source's budget is the refresh's --timeout less 15 s, never under 10.
+export BUDGET_LOG=$tmp/budget.log
+: >"$BUDGET_LOG"
+run now --refresh --quiet --timeout 30
+run now --refresh --quiet --timeout 12
+run now --refresh --quiet
+check "source budget: from --timeout, floor 10, default 45" "$(tr '\n' ' ' <"$BUDGET_LOG")" "15 10 45 "
+unset BUDGET_LOG
+run now --setup --timeout 5
+check "--timeout with --setup: refused" "$rc" 1
+has "--timeout with --setup: names both" "$err" "--timeout does not go with --setup"
+
 # Every source failing: nothing newer than the cache, so the cache stays.
 cp "$tmp/good.json" "$NOW/now.json"
 GH_FAIL_ALL=1 run now --refresh
@@ -425,10 +470,27 @@ sleeper=$!
 mkdir "$NOW/.lock"
 echo "$sleeper" >"$NOW/.lock/pid"
 echo "$ORGAMI_NOW_EPOCH" >"$NOW/.lock/started"
-run now --refresh
-check "lock held: exit 1" "$rc" 1
-has "lock held: says a refresh is running" "$err" "a refresh is already running"
+start=$(date +%s)
+: >"$GH_LOG"
+run now --refresh --timeout 2
+check "lock held: exit 1 once the timeout passes" "$rc" 1
+has "lock held: says it waited" "$err" "a refresh is still running for acme after 2 s — the previous reading stays"
+check "lock held: waited for it" "$((($(date +%s) - start) >= 2))" 1
 check "lock held: kept" "$(cat "$NOW/.lock/pid")" "$sleeper"
+check "lock held: collected nothing itself" "$(grep -c 'graphql' "$GH_LOG" || true)" 0
+
+# The other refresh lets go while this one waits: its reading is the answer.
+(sleep 1.5 && rm -rf "$NOW/.lock") &
+waiter=$!
+run now --refresh --timeout 20
+wait "$waiter" || true
+check "lock let go: exit 0" "$rc" 0
+has "lock let go: prints the reading" "$out" "reading"
+has "lock let go: said it waited" "$err" "waiting up to 20 s for its reading"
+check "lock let go: collected nothing itself" "$(grep -c 'graphql' "$GH_LOG" || true)" 0
+mkdir "$NOW/.lock"
+echo "$sleeper" >"$NOW/.lock/pid"
+echo "$ORGAMI_NOW_EPOCH" >"$NOW/.lock/started"
 
 echo $((ORGAMI_NOW_EPOCH - 200)) >"$NOW/.lock/started"
 run now --refresh --quiet
@@ -441,9 +503,9 @@ mkdir "$NOW/.lock"
 echo "$sleeper" >"$NOW/.lock/pid"
 echo $((ORGAMI_NOW_EPOCH - 200)) >"$NOW/.lock/started"
 echo $((ORGAMI_NOW_EPOCH + 130)) >"$NOW/.lock/until"
-run now --refresh --quiet
+run now --refresh --quiet --timeout 1
 check "lock with a deadline ahead: held past 120 s" "$rc" 1
-has "lock with a deadline ahead: says a refresh is running" "$err" "a refresh is already running"
+has "lock with a deadline ahead: says a refresh is running" "$err" "a refresh is still running"
 echo $((ORGAMI_NOW_EPOCH - 1)) >"$NOW/.lock/until"
 run now --refresh --quiet
 check "lock past its deadline: taken over" "$rc" 0
@@ -584,6 +646,16 @@ cat >"$tmp/root/lib/slack.sh" <<'EOF'
 now_slack_check() { echo "slack check" >>"$GH_LOG"; }
 now_collect_slack() {
   [[ -z ${SLACK_FAIL-} ]] || { echo "slack: channel_not_found — check now.slack.channel" >&2; return 1; }
+  [[ -z ${SLACK_EMPTY-} ]] || { : >"$1/slack.json"; return 0; }
+  if [[ -n ${SLACK_REUSED-} ]]; then
+    jq -n --argjson e "$((ORGAMI_NOW_EPOCH - SLACK_REUSED))" '{ok: true, reused: true, read_epoch: $e, channel: "C000TEST",
+      declarations: [], people_learned: []}' >"$1/slack.json"
+    return 0
+  fi
+  if [[ -n ${SLACK_PEOPLE-} ]]; then
+    jq -n --argjson p "$SLACK_PEOPLE" '{ok: true, channel: "C000TEST", declarations: [], people_learned: $p}' >"$1/slack.json"
+    return 0
+  fi
   jq -n '{ok: true, read_at: "2026-12-09T11:59:00Z", channel: "C000TEST", calls: 1, backoff_until: null,
           declarations: [{id: "d1", url: "https://acme.slack.com/archives/C000TEST/p1796800000000100",
                           epoch: 1796800000, branches: ["fix/sav/csv"],
@@ -614,6 +686,28 @@ SLACK_FAIL=1 TEST_ROOT=$tmp/root run now --refresh --quiet
 check "slack failing: the rest is written" "$rc" 0
 check "slack failing: errors[] names slack" "$(jq -c '[.errors[].source]' "$NOW/now.json")" '["slack"]'
 has "slack failing: with its reason" "$(jq -r '.errors[0].message' "$NOW/now.json")" "channel_not_found"
+
+# A read reused from an earlier refresh is not an error: the view says how
+# old it is instead.
+SLACK_REUSED=300 TEST_ROOT=$tmp/root run now --refresh
+check "slack reused: exit 0" "$rc" 0
+check "slack reused: no errors[] entry" "$(jq -c '.errors' "$NOW/now.json")" '[]'
+check "slack reused: carried in sources.slack" "$(jq -c '.sources.slack | [.reused, .read_epoch]' "$NOW/now.json")" "[true,$((ORGAMI_NOW_EPOCH - 300))]"
+has "slack reused: the view says how old" "$out" "Slack read 5 min ago."
+hasnt "slack reused: not called unread" "$out" "not read this time"
+TEST_ROOT=$tmp/root run now --json
+check "slack reused: in the JSON limits" "$(jq -c '[.limits[] | select(startswith("Slack"))]' <<<"$out")" '["Slack read 5 min ago."]'
+
+# An empty file is not a reading, on jq 1.6 as on 1.7.
+SLACK_EMPTY=1 TEST_ROOT=$tmp/root run now --refresh --quiet
+check "slack empty: errors[] names slack" "$(jq -c '[.errors[] | [.source, .message]]' "$NOW/now.json")" '[["slack","finished without a readable result"]]'
+
+# One Slack id learned for two logins, in two runs: neither is kept.
+echo '[{"login": "carol", "slack": "U000C"}, {"login": "erin", "slack": "U000E"}]' >"$NOW/people.json"
+SLACK_PEOPLE='[{"login": "dave", "slack": "U000C"}]' TEST_ROOT=$tmp/root run now --refresh --quiet
+check "slack id under two logins: dropped" "$(jq -c '[.[] | [.login, .slack]]' "$NOW/people.json")" '[["erin","U000E"]]'
+SLACK_PEOPLE='[{"login": "Erin", "slack": "U000E"}]' TEST_ROOT=$tmp/root run now --refresh --quiet
+check "same login, other case: kept" "$(jq -c '[.[] | .slack]' "$NOW/people.json")" '["U000E"]'
 
 run now --refresh --quiet
 check "no slack.sh: the channel is ignored" "$(jq -c '[.declarations, .sources.slack]' "$NOW/now.json")" '[[],null]'

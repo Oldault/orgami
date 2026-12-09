@@ -61,16 +61,16 @@ now_pick_company() {
   while IFS= read -r c; do
     [[ -n $c ]] || continue
     d=$(company_dir "$c")
-    jq -e --arg o "$owner" '(.org // "" | ascii_downcase) == ($o | ascii_downcase)' \
-      "$d/config.json" >/dev/null 2>&1 || continue
+    json_test '(.org // "" | ascii_downcase) == ($o | ascii_downcase)' --arg o "$owner" \
+      "$d/config.json" || continue
     [[ -n $first ]] || first=$c
-    if [[ -z $by_now ]] && jq -e --arg r "$repo" '($r | ascii_downcase) as $r
+    if [[ -z $by_now ]] && json_test '($r | ascii_downcase) as $r
         | any(((.now.repos // [])[]?, ((.now.aliases // {}) | keys[]?)) | strings; ascii_downcase == $r)' \
-      "$d/config.json" >/dev/null 2>&1; then
+      --arg r "$repo" "$d/config.json"; then
       by_now=$c
     fi
-    if [[ -z $by_map ]] && jq -e --arg r "$repo" '($r | ascii_downcase) as $r | any(.[]; ascii_downcase == $r)' \
-      <<<"$(_now_map_names "$d")" >/dev/null 2>&1; then
+    if [[ -z $by_map ]] && json_test '($r | ascii_downcase) as $r | any(.[]; ascii_downcase == $r)' \
+      --arg r "$repo" <<<"$(_now_map_names "$d")"; then
       by_map=$c
     fi
   done < <(companies)
@@ -91,12 +91,12 @@ now_load() {
 }
 
 now_enabled() {
-  jq -e '.now != null and .now.off != true' "$DIR/config.json" >/dev/null 2>&1
+  json_test '.now != null and .now.off != true' "$DIR/config.json"
 }
 
 now_require() {
   now_enabled && return 0
-  if jq -e '.now.off == true' "$DIR/config.json" >/dev/null 2>&1; then
+  if json_test '.now.off == true' "$DIR/config.json"; then
     die "orgami now is off for $COMPANY — run: orgami now --setup to turn it back on"
   fi
   die "orgami now is not set up for $COMPANY — run: orgami now --setup --repos <repo>"
@@ -272,7 +272,7 @@ now_render() {
   [[ -f $NOW_DIR/now.json ]] || die "no reading yet — run: orgami now --refresh"
   # Workspace dirs make better path zones; the map is optional, and a broken
   # one is ignored rather than breaking the view.
-  if [[ -f $DIR/map/repos.json ]] && jq -e 'type == "array"' "$DIR/map/repos.json" >/dev/null 2>&1; then
+  if [[ -f $DIR/map/repos.json ]] && json_test 'type == "array"' "$DIR/map/repos.json"; then
     ws=$DIR/map/repos.json
   fi
   people=$(_now_people)
@@ -300,6 +300,11 @@ _now_team_file() {
     def rx: . as $r | try ("" | test($r) | true) catch false;
     if type != "object" then "the file is not a JSON object"
     else
+      # A pasted Slack token, under whatever key, is refused first: the file is
+      # shared with the team, and its value would otherwise be named in a
+      # later message about the key it sits under.
+      ([.. | strings | select(test("^xox[a-z]-"))]
+       | if length > 0 then "a token never goes in the team file — name it with slack.token_file or slack.token_env" else empty end),
       (keys[] | . as $k
        | select(any($keys[]; . == $k) | not)
        | if $k == "checkouts" or $k == "me" then "\($k) is set per machine, not in the team file — use --\(if $k == "me" then "me" else "checkout" end)"
@@ -388,8 +393,9 @@ _now_setup() {
   cur=$(jq -c '.now // {} | if type == "object" then . else {} end' "$DIR/config.json")
   if [[ -n $from ]]; then
     team=$(_now_team_file "$from") || exit 1
-    # Re-importing replaces every team key and keeps what this machine set.
-    new=$(jq -c --argjson t "$team" '$t + ({checkouts, me} | with_entries(select(.value != null)))' <<<"$cur")
+    # Re-importing replaces every team key and keeps what this machine set,
+    # publish among it: whether the Now tab is published is this machine's call.
+    new=$(jq -c --argjson t "$team" '$t + ({checkouts, me, publish} | with_entries(select(.value != null)))' <<<"$cur")
   else
     new=$cur
   fi
@@ -516,7 +522,7 @@ _now_setup() {
 _now_off() {
   local tmp
   now_load
-  if ! jq -e '.now | type == "object"' "$DIR/config.json" >/dev/null 2>&1; then
+  if ! json_test '.now | type == "object"' "$DIR/config.json"; then
     echo "orgami now was not set up for $COMPANY — nothing to turn off"
     return 0
   fi
@@ -537,6 +543,22 @@ _now_source_collectors() {
   declare -F now_log_update >/dev/null || source "$ROOT/lib/now_log.sh"
 }
 
+# _now_lock_wait <timeout> — another refresh holds the lock: wait for it to
+# let go, up to <timeout> s, and use its reading. Asking for a refresh while
+# one runs wants that refresh's answer, not an error, and a second collection
+# beside it would read Slack and GitHub twice for nothing. SECONDS, not
+# now_epoch: a fixed test clock must not freeze the wait.
+_now_lock_wait() {
+  local secs=$1 end
+  end=$((SECONDS + secs))
+  log "a refresh is already running for $COMPANY — waiting up to $secs s for its reading"
+  while _now_lock_live; do
+    ((SECONDS < end)) ||
+      die "a refresh is still running for $COMPANY after $secs s — the previous reading stays; orgami now prints the new one when it lands"
+    sleep 1
+  done
+}
+
 _now_refresh() {
   local background=$1 timeout=$2 quiet=$3 mode=$4 filters=$5 rc=0 mark
   now_require
@@ -545,8 +567,11 @@ _now_refresh() {
     now_refresh_background
     return 0
   fi
-  _now_lock_take "$timeout" ||
-    die "a refresh is already running for $COMPANY — this one is not needed; orgami now prints the reading when it lands"
+  if ! _now_lock_take "$timeout"; then
+    _now_lock_wait "$timeout"
+    [[ $quiet == true ]] || now_render "$mode" "$filters"
+    return 0
+  fi
   trap '_now_lock_release' EXIT
   trap '_now_refresh_abort' INT TERM
   _now_stamp
@@ -554,7 +579,7 @@ _now_refresh() {
   rm -f "$mark"
   _NOW_MARK=$mark
   export ORGAMI_COMPANY=$COMPANY NOW_WRITTEN_MARK=$mark
-  _now_deadline "$timeout" "$ORGAMI_BIN" now --collect >/dev/null || rc=$?
+  _now_deadline "$timeout" "$ORGAMI_BIN" now --collect --timeout "$timeout" >/dev/null || rc=$?
   unset NOW_WRITTEN_MARK
   _NOW_MARK=""
   _now_lock_release
@@ -676,7 +701,7 @@ _now_src_label() {
 # configured trunk exists).
 _now_repo_trunks() {
   local repo=$1 f=$_NOW_WORK/ci-$1.json
-  if [[ -s $f ]] && jq -e '.ok == true' "$f" >/dev/null 2>&1; then
+  if json_test '.ok == true' "$f"; then
     jq -r '[.trunks[]?.branch | strings] | unique | .[]' "$f"
   else
     jq -r '.trunks[]? | strings' <<<"$NOW_CFG"
@@ -707,7 +732,7 @@ _now_join() {
       [[ -n $t ]] || continue
       f=$(now_log_file "$NOW_DIR" "$r" "$t" hot)
       if [[ -f $f ]]; then
-        if jq -e 'type == "array"' "$f" >/dev/null 2>&1; then
+        if json_test 'type == "array"' "$f"; then
           tmp=$(mktemp "$_NOW_WORK/j.XXXXXX")
           jq --arg r "$r" --slurpfile h "$f" '.[$r] = ((.[$r] // []) + [$h[0][] | .path? | strings] | unique)' \
             "$_NOW_WORK/hot.all" >"$tmp" && mv "$tmp" "$_NOW_WORK/hot.all"
@@ -717,7 +742,7 @@ _now_join() {
         fi
       fi
       f=$(now_log_file "$NOW_DIR" "$r" "$t" meta)
-      if [[ -f $f ]] && jq -e 'type == "object"' "$f" >/dev/null 2>&1; then
+      if [[ -f $f ]] && json_test 'type == "object"' "$f"; then
         tmp=$(mktemp "$_NOW_WORK/j.XXXXXX")
         jq --arg r "$r" --arg t "$t" --slurpfile m "$f" \
           '.[$r][$t] = {commits: ($m[0].commits // 0), oldest_epoch: $m[0].oldest_epoch}' \
@@ -740,7 +765,9 @@ _now_join() {
     | {version: 1, company: $company, org: $org,
        generated: ($now | todate), generated_epoch: $now,
        window: {since: ($now - $hours * 3600 | todate), hours: $hours},
-       sources: ({prs: (if $p != null then {ok: true, count: $p.count, query: $p.query}
+       sources: ({prs: (if $p != null then {ok: true, count: $p.count, query: $p.query,
+                                             truncated: ($p.truncated == true),
+                                             unreadable: [($p.unreadable // [])[] | strings]}
                         else {ok: false, count: 0, query: null} end),
                   branches: {ok: $br_ok,
                              events: ([$b[].events // 0] | add // 0),
@@ -748,6 +775,7 @@ _now_join() {
                              compared: ([$b[].compared // 0] | add // 0),
                              skipped: ([$b[].skipped // 0] | add // 0),
                              truncated: any($b[]; .truncated == true),
+                             out_of_time: any($b[]; .out_of_time == true),
                              dropped: (reduce ($b[] | (.dropped // {}) | to_entries[]) as $e
                                         ({deleted: 0, open_pr: 0, merged_pr: 0, closed_pr: 0, in_trunk: 0};
                                          .[$e.key] += ($e.value // 0)))},
@@ -759,12 +787,12 @@ _now_join() {
        hot: $hot[0],
        declarations: (if $s != null then $s.declarations // [] else [] end),
        errors: $errors[0]}' >"$tmp" 2>"$_NOW_WORK/join.err" ||
-    ! jq -e '.version == 1 and (.generated_epoch | type) == "number"
+    ! json_test '.version == 1 and (.generated_epoch | type) == "number"
       and (.work | type) == "array"
       and all(.work[]; type == "object" and (.id | type) == "string" and (.repo | type) == "string" and (.url | type) == "string")
       and (.trunks | type) == "array" and all(.trunks[]; type == "object")
       and (.declarations | type) == "array" and (.errors | type) == "array" and (.hot | type) == "object"' \
-      "$tmp" >/dev/null 2>&1; then
+      "$tmp"; then
     rm -f "$tmp"
     log "the sources did not join into a reading: $(head -1 "$_NOW_WORK/join.err" 2>/dev/null)"
     return 1
@@ -784,17 +812,22 @@ _now_all_ok() {
 }
 
 # _now_learn_people <slack.json> — the Slack ids the reader matched to GitHub
-# logins, merged into cache/now/people.json, newest answer per login.
+# logins, merged into cache/now/people.json, newest answer per login, and no
+# entry for an id that ends up under two logins.
 _now_learn_people() {
   local f=$1 dst=$NOW_DIR/people.json src=/dev/null tmp
-  jq -e '(.people_learned // []) | type == "array" and length > 0' "$f" >/dev/null 2>&1 || return 0
-  [[ -f $dst ]] && jq -e 'type == "array"' "$dst" >/dev/null 2>&1 && src=$dst
+  json_test '(.people_learned // []) | type == "array" and length > 0' "$f" || return 0
+  [[ -f $dst ]] && json_test 'type == "array"' "$dst" && src=$dst
   tmp=$(mktemp "$NOW_DIR/.people.XXXXXX")
   if jq -n --slurpfile old "$src" --slurpfile new "$f" '
       reduce ((($old[0] // []) + ($new[0].people_learned // []))[]
               | select(type == "object" and (.login | type) == "string")) as $p
         ({}; ($p.login | ascii_downcase) as $k | .[$k] = ((.[$k] // {}) + $p))
-      | [.[]]' >"$tmp"; then
+      | [.[]]
+      # One Slack id under two logins, across runs, is a person who once
+      # posted for a teammate: neither answer can be trusted, so both go.
+      | ([.[] | .slack | strings] | group_by(.) | map(select(length > 1) | .[0])) as $torn
+      | map(select(.slack as $s | any($torn[]; . == $s) | not))' >"$tmp"; then
     chmod 600 "$tmp"
     mv "$tmp" "$dst"
   else
@@ -806,7 +839,7 @@ _now_learn_people() {
 # --collect: the reading itself. Internal, run by --refresh under its deadline
 # so that a killed run leaves only its own temp dir behind.
 _now_collect() {
-  local repos trunks hours maxb maxa checks deploys r i st slack_on=false co any_log=false
+  local timeout=$1 timeout_set=$2 repos trunks hours maxb maxa checks deploys r i st slack_on=false co any_log=false
   now_load
   now_require
   _now_source_collectors
@@ -825,6 +858,13 @@ _now_collect() {
   # in the directory the traps remove, so a deadline that kills this run
   # mid-log leaves nothing in the system temp dir.
   export TMPDIR=$_NOW_WORK
+  # Each source gets the refresh's time less a margin for the join, so a slow
+  # source stops and reports what it has before the deadline throws away
+  # every other source. A budget set by hand stands when no --timeout came.
+  if [[ $timeout_set == true || ! ${NOW_SOURCE_BUDGET-} =~ ^[0-9]+$ ]]; then
+    NOW_SOURCE_BUDGET=$((timeout - 15 < 10 ? 10 : timeout - 15))
+  fi
+  export NOW_SOURCE_BUDGET
   _NOW_SRC_NAMES=()
   _NOW_SRC_PIDS=()
   _NOW_SRC_OK=()
@@ -865,9 +905,9 @@ _now_collect() {
       *) r=$_NOW_WORK/${_NOW_SRC_NAMES[i]}.json ;;
     esac
     if [[ ${_NOW_SRC_NAMES[i]} == slack ]] &&
-      jq -e 'type == "object" and ((.declarations // []) | type == "array")' "$r" >/dev/null 2>&1; then
+      json_test 'type == "object" and ((.declarations // []) | type == "array")' "$r"; then
       echo 1 >"$_NOW_WORK/slack.ok"
-    elif [[ ${_NOW_SRC_NAMES[i]} != slack ]] && jq -e '.ok == true' "$r" >/dev/null 2>&1; then
+    elif [[ ${_NOW_SRC_NAMES[i]} != slack ]] && json_test '.ok == true' "$r"; then
       :
     else
       _NOW_SRC_OK[i]=0
@@ -876,6 +916,13 @@ _now_collect() {
         '{source: $s, message: "finished without a readable result"}' >>"$_NOW_WORK/errors.jsonl"
     fi
   done
+  # A repository the PR search was refused for is unread, the rest are not:
+  # its entry names it, so only its count turns to "not read".
+  if [[ -s $_NOW_WORK/prs.json ]]; then
+    jq -c --arg org "$ORG" '(.unreadable // [])[] | strings
+      | {source: "prs \(.)", message: "GitHub cannot search \($org)/\(.) (deleted, renamed or SSO) — check now.repos"}' \
+      "$_NOW_WORK/prs.json" >>"$_NOW_WORK/errors.jsonl" 2>/dev/null || true
+  fi
   jq -s . "$_NOW_WORK/errors.jsonl" >"$_NOW_WORK/errors.all"
 
   # Every source failed: there is nothing newer than what is already cached.
@@ -931,7 +978,7 @@ _now_view() {
 
 cmd_now() {
   local mode="" from="" repos_flag="" trunks_flag="" me_flag="" hours_flag=""
-  local background=false timeout=60 quiet=false repo="" zone="" mine=false out=text slug
+  local background=false timeout=60 timeout_set=false quiet=false repo="" zone="" mine=false out=text slug
   local -a checkouts=() setup_only=()
   _now_mode() {
     [[ -z $mode || $mode == "$1" ]] || die "$2 does not go with --$mode — usage: orgami now --help"
@@ -948,7 +995,7 @@ cmd_now() {
       --timeout)
         need_arg "$1" $# "--timeout wants seconds, e.g. --timeout 60"
         [[ $2 =~ ^[1-9][0-9]*$ ]] || die "--timeout wants a whole number of seconds, got '$2'"
-        _now_mode refresh "$1"; timeout=$2; shift 2 ;;
+        timeout=$2 timeout_set=true; shift 2 ;;
       --quiet) quiet=true; shift ;;
       --from) need_arg "$1" $# "--from wants a team file"; from=$2; setup_only+=("$1"); shift 2 ;;
       --repos) need_arg "$1" $# "--repos wants names, e.g. --repos shop"; repos_flag=$2; setup_only+=("$1"); shift 2 ;;
@@ -963,6 +1010,11 @@ cmd_now() {
       *) die "unknown flag: $1 — usage: orgami now --help" ;;
     esac
   done
+  # --timeout means a refresh, and also goes with the internal --collect,
+  # which sizes each source's budget from it.
+  if [[ $timeout_set == true && $mode != collect ]]; then
+    _now_mode refresh --timeout
+  fi
   unset -f _now_mode
   mode=${mode:-view}
   ((${#setup_only[@]} == 0)) || [[ $mode == setup ]] ||
@@ -977,7 +1029,7 @@ cmd_now() {
   case $mode in
     setup) _now_setup "$from" "$repos_flag" "$trunks_flag" "$me_flag" "$hours_flag" "${checkouts[@]}" ;;
     off) _now_off ;;
-    collect) _now_collect ;;
+    collect) _now_collect "$timeout" "$timeout_set" ;;
     refresh | view)
       local filters
       now_load

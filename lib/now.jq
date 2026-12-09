@@ -360,7 +360,9 @@ def now_view($cfg; $people; $workspaces; $now; $me; $filters):
   # count towards where the reading came from.
   | ($r.errors // []) as $errs
   | ($r.sources.prs.ok == false or any($errs[]; .source == "prs")) as $prs_unread
-  | def br_unread($rp): any($errs[]; .source == "branches \($rp)");
+  # A repository the PR search was refused for is unread on its own.
+  | def pr_unread($rp): $prs_unread or any($errs[]; .source == "prs \($rp)");
+    def br_unread($rp): any($errs[]; .source == "branches \($rp)");
     def ci_unread($rp): any($errs[]; .source == "ci \($rp)");
     (($r.sources.prs != null and ($prs_unread | not))
      or $r.sources.branches.ok == true or $r.sources.ci.ok == true
@@ -377,7 +379,7 @@ def now_view($cfg; $people; $workspaces; $now; $me; $filters):
                         if $r.sources.slack.ok == true then "Slack" else empty end],
               repos: [$repos[] as $rp
                       | {repo: $rp,
-                         prs: (if $prs_unread then null
+                         prs: (if pr_unread($rp) then null
                                else [$inrepo[] | select(.repo == $rp and .type == "pr")] | length end),
                          branches: (if br_unread($rp) then null
                                     else [$inrepo[] | select(.repo == $rp and .type == "branch")] | length end)}],
@@ -390,9 +392,20 @@ def now_view($cfg; $people; $workspaces; $now; $me; $filters):
      unmatched_declarations: ($r.unmatched_declarations // []),
      errors: ($r.errors // []),
      limits: (["Work that was never pushed is not visible."]
+              + (if $r.sources.prs.truncated == true then ["The open-PR search matched more than GitHub returns; some open PRs are missing."] else [] end)
               + (if $r.sources.branches.truncated == true then ["The push history read was cut at its page cap; older pushes in the window are missing."] else [] end)
               + (($r.sources.branches.skipped // 0) as $s
-                 | if $s > 0 then ["\(_now_plural($s; "branch was"; "branches were")) not compared (max_branches \($cfg.max_branches // 30))."] else [] end)
+                 | if $s > 0 then ["\(_now_plural($s; "branch was"; "branches were")) not compared ("
+                                   + (if $r.sources.branches.out_of_time == true then "the time ran out before every branch was compared"
+                                      else "max_branches \($cfg.max_branches // 30)" end) + ")."]
+                   elif $r.sources.branches.out_of_time == true then ["The time ran out before every branch was compared."]
+                   else [] end)
+              # A Slack read reused from an earlier refresh (one read per two
+              # minutes, or a Slack backoff) is old, not missing: say how old.
+              + (($r.sources.slack // {}) as $sl
+                 | if $sl.ok == true and ($sl.reused // false) != false and ($sl.read_epoch | type) == "number"
+                   then ["Slack read \($now - $sl.read_epoch | if . < 0 then 0 else . end | now_dur) ago." | sub("just now ago"; "under a minute ago")]
+                   else [] end)
               + (([$work[] | select(.files_truncated == true)] | length) as $t
                  | if $t == 1 then ["1 PR lists only its first 100 files."]
                    elif $t > 1 then ["\($t) PRs list only their first 100 files."] else [] end))};

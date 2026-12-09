@@ -300,6 +300,31 @@ hasnt "never says nobody is here" "$empty" "nobody"
 filtered=$(view '{zone: "nowhere"}' | jq -r -L lib -f lib/now_text.jq)
 has "nothing found names the filter" "$filtered" "nothing found in 11 open PRs and 2 branches pushed since 7 Dec 12:00 (filtered: zone nowhere)"
 
+# One repository the PR search was refused for: only its count is unknown.
+jq '.errors = [{source: "prs web", message: "GitHub cannot search acme/web"}]
+    | .work += [(.work[0] | .id = "pr:web#1" | .repo = "web" | .number = 1)]' "$fx/reading.json" >"$tmp/prs-web.json"
+prsweb=$(q 'now_view($cfg; $people; $ws; $now; "alice"; {})' "$tmp/prs-web.json")
+check "one repo unsearchable: its PR count null, the other kept" \
+  "$(jq -c '[.header.repos[] | [.repo, (.prs | type)]]' <<<"$prsweb")" '[["shop","number"],["web","null"]]'
+check "one repo unsearchable: GitHub still a source" "$(jq -c '.header.sources | index("GitHub") != null' <<<"$prsweb")" true
+
+# Limits the collectors report: a PR search cut short, branches left
+# uncompared when the time ran out, a Slack read reused from earlier.
+jq '.sources.prs.truncated = true | .sources.branches.out_of_time = true | .sources.branches.skipped = 3
+    | .sources.slack = {ok: true, reused: true, read_epoch: (.generated_epoch - 420)}' "$fx/reading.json" >"$tmp/limits.json"
+lim=$(q 'now_view($cfg; $people; $ws; $now; "alice"; {}) | .limits' "$tmp/limits.json")
+has "limits: PR search cut" "$lim" "The open-PR search matched more than GitHub returns; some open PRs are missing."
+has "limits: branches out of time" "$lim" "3 branches were not compared (the time ran out before every branch was compared)."
+hasnt "limits: out of time is not blamed on max_branches" "$lim" "max_branches"
+has "limits: Slack reused, with its age" "$lim" "Slack read 10 min ago."
+jq '.sources.branches.out_of_time = true | .sources.branches.skipped = 0
+    | .sources.slack = {ok: true, reused: true, read_epoch: '"$now"'}' "$fx/reading.json" >"$tmp/limits2.json"
+lim=$(q 'now_view($cfg; $people; $ws; $now; "alice"; {}) | .limits' "$tmp/limits2.json")
+has "limits: out of time with nothing skipped" "$lim" "The time ran out before every branch was compared."
+has "limits: Slack reused under a minute ago" "$lim" "Slack read under a minute ago."
+jq '.sources.slack = {ok: true, read_epoch: .generated_epoch}' "$fx/reading.json" >"$tmp/limits3.json"
+hasnt "limits: a fresh Slack read says nothing" "$(q 'now_view($cfg; $people; $ws; $now; "alice"; {}) | .limits' "$tmp/limits3.json")" "Slack read"
+
 if [[ $fail -ne 0 ]]; then
   echo "now_join: failures above" >&2
   exit 1
