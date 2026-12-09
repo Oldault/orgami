@@ -23,6 +23,7 @@ mkdir -p "$repo/script" "$repo/lib" "$repo/hooks" "$repo/test"
 cp script/check "$repo/script/check"
 cp -r lib/web "$repo/lib/web"
 cp test/web_render_test.sh "$repo/test/web_render_test.sh"
+cp test/web_now_test.sh "$repo/test/web_now_test.sh"
 git -C "$repo" init -q -b main
 git -C "$repo" add -A
 git -C "$repo" commit -q -m "main"
