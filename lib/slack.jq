@@ -203,8 +203,8 @@ def _slack_decls($in; redact):
          | .text | slack_decode($c.names) | redact]) as $rtexts
      | (if $fresh != null then
           {seen: ($m.latest_reply // null),
-           branches: [$rtexts[] | _slack_reply_branches($c.L)[]] | reduce .[] as $b ([]; if any(.[]; . == $b) then . else . + [$b] end),
-           prs: [$rtexts[] | _slack_prs($c.org; $c.known; $c.aliases)[]] | unique_by([.repo, .number]),
+           branches: ([$rtexts[] | _slack_reply_branches($c.L)[]] | reduce .[] as $b ([]; if any(.[]; . == $b) then . else . + [$b] end)),
+           prs: ([$rtexts[] | _slack_prs($c.org; $c.known; $c.aliases)[]] | unique_by([.repo, .number])),
            last_epoch: ([($fresh // [])[] | .ts | _slack_epoch] | max),
            unread: false}
         elif $p != null and ($p.replies_read | type) == "object" then
