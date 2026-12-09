@@ -124,19 +124,35 @@ def _now_ws_dirs($workspaces; $repo):
   else [] end
   | map(select(type == "string"));
 
-# A path → its zone. First match wins: a configured zone, the longest workspace
-# dir, the first two directories, (root) for a file at the top.
-def now_path_zone($cfg; $workspaces; $repo):
+# A path → {zone, from}. First match wins: a configured zone, the longest
+# workspace dir, the first two directories, (root) for a file at the top.
+def _now_zone_from($cfg; $workspaces; $repo):
   . as $path
   | (first(($cfg.zones // [])[] | select(any((.paths // [])[]; . as $z | $path | _now_under($z))) | .name) // null) as $named
-  | if $named != null then $named
+  | if $named != null then {zone: $named, from: "zones"}
     else ([_now_ws_dirs($workspaces; $repo)[] | select(. as $d | $path | _now_under($d)) | rtrimstr("/")]
           | sort_by(length) | last) as $ws
-    | if $ws != null then $ws
+    | if $ws != null then {zone: $ws, from: "workspace"}
       else (split("/") | .[:-1]) as $dirs
-      | if ($dirs | length) == 0 then "(root)" else $dirs[:2] | join("/") end
+      | if ($dirs | length) == 0 then {zone: "(root)", from: "root"} else {zone: ($dirs[:2] | join("/")), from: "default"} end
       end
     end;
+
+def now_path_zone($cfg; $workspaces; $repo): _now_zone_from($cfg; $workspaces; $repo).zone;
+
+# A path → the zone near compares: a workspace or the two-directory default,
+# taken two directories deeper where the file sits deeper. On a monorepo the
+# workspace is a whole app, and "someone else is in the same app" says
+# nothing. Only directories count, never the file's name, so a small package
+# whose files sit side by side stays one zone. A configured zone is the
+# team's own word for an area and is never cut finer.
+def now_fine_zone($cfg; $workspaces; $repo):
+  . as $path
+  | _now_zone_from($cfg; $workspaces; $repo) as $z
+  | if $z.from == "workspace" or $z.from == "default" then
+      ($z.zone | split("/") | length) as $n
+      | ([$z.zone] + ($path | split("/") | .[:-1] | .[$n:($n + 2)])) | join("/")
+    else $z.zone end;
 
 # --- people and branches ---------------------------------------------------------
 

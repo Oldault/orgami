@@ -132,6 +132,17 @@ check "path zone: map/repos.json as it is" \
   "$(pz web/admin/x.ts '[{name: "shop", workspaces: [{dir: "web/admin", name: "admin"}]}]')" "web/admin"
 check "path zone: no workspaces" "$(pz web/admin/x.ts null)" "web/admin"
 
+# near's finer zone: two directories below a workspace or the default zone.
+fz() { q "\"$1\" | now_fine_zone(\$cfg; ${2:-\$ws}; \"shop\")"; }
+check "fine zone: two directories below the default" "$(fz apps/front/src/components/cart/a.tsx)" "apps/front/src/components"
+check "fine zone: as deep as the file sits" "$(fz apps/front/src/a.ts)" "apps/front/src"
+check "fine zone: a file in the zone's own directory" "$(fz apps/front/package.json)" "apps/front"
+check "fine zone: a flat package is one zone" "$(fz pkg/tools/a.ts)|$(fz pkg/tools/b.ts)" "pkg/tools|pkg/tools"
+check "fine zone: two directories below a workspace" "$(fz web/src/components/cart/a.tsx)" "web/src/components"
+check "fine zone: a configured zone is never cut finer" "$(fz api/tests/rbac/deep/more/x.ts)" "rbac registry"
+check "fine zone: a top-level file" "$(fz README.md)" "(root)"
+check "fine zone: the path zone itself is unchanged" "$(pz apps/front/src/components/cart/a.tsx)" "apps/front"
+
 # --- people --------------------------------------------------------------------------
 check "display name" "$(q '"alice" | now_display($people)')" "Alice"
 check "display name ignores case" "$(q '"BOB" | now_display($people)')" "Bob"
