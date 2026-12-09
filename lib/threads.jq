@@ -40,13 +40,21 @@ def _threads_permalink($ws; $channel; $ts; $thread_ts):
   end;
 
 # The Slack id of the person running this: the people entry whose GitHub login
-# is now.me. Null when there is none.
+# is now.me. Null when there is none. $people is the team file's list only: an
+# id the reader learned is a guess from who posted what, and a wrong guess here
+# would draft someone else's threads under this user's name.
 def threads_me_slack($cfg; $people):
   ($cfg.me // "" | ascii_downcase) as $me
   | if $me == "" then null
     else first($people[]? | select(type == "object" and ((.login // "") | ascii_downcase) == $me
                                     and (.slack | type) == "string" and .slack != "") | .slack) // null
     end;
+
+# The threads-done state with what can no longer be due dropped: a thread read
+# more than 90 days ago (the longest --since) was opened before that, so it is
+# never read again whatever the state says. Keeps the file from growing for good.
+def threads_state_prune($now):
+  with_entries(select((.value.read_at // "" | tostring | fromdateiso8601? // $now) > $now - 90 * 86400));
 
 # Every declaration this user opened, with what decides whether its thread is
 # read now. $decls is lib/slack.jq's `_slack_decls` over the history; $in is the
@@ -92,8 +100,13 @@ def threads_messages($in; $thread_ts; $messages):
 def threads_cut: if length > 4000 then .[0:4000] + "…" else . end;
 
 # What the model is shown: each message under its number, author and date.
+# Every line of a text is indented, so a message that holds a line such as
+# "[5] Bob, 2026-12-08" or the closing `"""` cannot pass for a header or the
+# end of the thread: only a header starts at the margin.
 def threads_transcript:
-  map("[\(.n)] \(.author), \(.date // "date unknown")\n\(.text)") | join("\n\n");
+  map("[\(.n)] \(.author), \(.date // "date unknown")\n"
+      + (.text | split("\n") | map("    " + .) | join("\n")))
+  | join("\n\n");
 
 # A URL the model wrote keeps its words and loses its link: a markdown link
 # becomes its text and its address, and a bare address goes in backticks, so

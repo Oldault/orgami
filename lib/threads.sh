@@ -39,6 +39,7 @@ a note draft; keep or drop them with: orgami drafts
   --json         the result as JSON
 
 A thread is read once. Which ones were is kept in cache/now/threads-done.json.
+One whose notes could not be written is read again next run.
 USAGE
 }
 
@@ -48,7 +49,8 @@ _threads_state_set() {
   local f=$1 key=$2 val=$3 tmp src=/dev/null
   [[ -f $f ]] && jq -e 'type == "object"' "$f" >/dev/null 2>&1 && src=$f
   tmp=$(mktemp "$NOW_DIR/.threads.XXXXXX")
-  if jq -n --slurpfile s "$src" --arg k "$key" --argjson v "$val" '($s[0] // {}) + {($k): $v}' >"$tmp"; then
+  if jq -n -L "$ROOT/lib" --slurpfile s "$src" --arg k "$key" --argjson v "$val" --argjson now "$(now_epoch)" '
+      include "threads"; ($s[0] // {}) + {($k): $v} | threads_state_prune($now)' >"$tmp"; then
     chmod 600 "$tmp"
     mv "$tmp" "$f"
   else
@@ -95,8 +97,7 @@ cmd_threads() {
   me=$(jq -r '.me // empty | strings' <<<"$NOW_CFG")
   [[ -n $me ]] || die "now.me is not set, so your declarations cannot be told from the others — run: orgami now --setup --me <github-login>"
   people=$(_slack_people)
-  slack_id=$(jq -r --argjson cfg "$NOW_CFG" -L "$ROOT/lib" -n 'include "threads"; threads_me_slack($cfg; $ARGS.positional[0]) // empty' \
-    --jsonargs "$people")
+  slack_id=$(jq -r --argjson cfg "$NOW_CFG" -L "$ROOT/lib" -n 'include "threads"; threads_me_slack($cfg; $cfg.people // []) // empty')
   [[ -n $slack_id ]] ||
     die "no Slack id for $me — add {\"name\": …, \"login\": \"$me\", \"slack\": \"U…\"} to people in the team file, then: orgami now --setup --from <file>"
 
@@ -121,6 +122,13 @@ cmd_threads() {
     die "Slack asked this machine to slow down until $(jq -rn --argjson e "$boff" '$e | todate') — run it again after that"
   ((now - last >= SLACK_FLOOR)) ||
     die "Slack was read $((now - last)) s ago on this machine, and is read at most once per $SLACK_FLOOR s — run it again in $((SLACK_FLOOR - (now - last))) s"
+
+  # Before Slack or the model is spent: a draft that cannot be written is a
+  # model call thrown away.
+  if [[ $dry == false ]]; then
+    mkdir -p "$DIR/notes/draft" 2>/dev/null && [[ -w $DIR/notes/draft ]] ||
+      die "cannot write drafts in $DIR/notes/draft — check that the docs checkout is writable"
+  fi
 
   local work
   work=$(mktemp -d)
@@ -167,17 +175,19 @@ cmd_threads() {
   done
   jq -s '[.[].messages[]?]' "$work"/history-*.json >"$work/history.json"
 
-  local state=$NOW_DIR/threads-done.json processed='{}' repos known
-  [[ -f $state ]] && processed=$(jq -c 'if type == "object" then . else {} end' "$state" 2>/dev/null || echo '{}')
+  # The state and the messages go to jq as files: an argument over 128 KiB is
+  # refused by the kernel, and both grow with the channel.
+  local state=$NOW_DIR/threads-done.json processed=/dev/null repos known
+  [[ -f $state ]] && jq -e 'type == "object"' "$state" >/dev/null 2>&1 && processed=$state
   repos=$(_slack_repos)
   # The repositories a note may name: the map's, and the ones now watches,
   # which a team that never ran a scan still has.
   known=$(jq -c --argjson r "$repos" '. + $r | unique' <<<"$(_now_map_names "$DIR")")
   jq -n --argjson cfg "$NOW_CFG" --arg org "$ORG" --argjson repos "$repos" --arg channel "$channel" \
-    --arg ws "$ws" --argjson people "$people" --argjson processed "$processed" \
+    --arg ws "$ws" --argjson people "$people" --slurpfile processed "$processed" \
     --slurpfile h "$work/history.json" '
     {cfg: $cfg, org: $org, repos: $repos, channel: $channel, workspace: $ws,
-     people: $people, processed: $processed, history: $h[0]}' >"$work/in.json"
+     people: $people, processed: ($processed[0] // {}), history: $h[0]}' >"$work/in.json"
 
   local due
   due=$(jq -c -L "$ROOT/lib" --arg me "$slack_id" --argjson since "$since" --argjson now "$now" '
@@ -219,8 +229,10 @@ cmd_threads() {
   done < <(jq -r '.[] | select(.why == "due") | [.ts, (.url // "")] | @tsv' <<<"$due")
 
   local all
+  printf '%s\n' "$due" >"$work/due.json"
   all=$(jq -s -c --arg channel "$channel" --argjson days "$days" --argjson dry "$dry" --argjson left "$left" \
-    --argjson partial "$partial" --arg limited "$limited" --arg me "$me" --argjson due "$due" '
+    --argjson partial "$partial" --arg limited "$limited" --arg me "$me" --slurpfile d "$work/due.json" '
+    $d[0] as $due |
     {channel: $channel, since_days: $days, me: $me, dry_run: $dry,
      declarations: ($due | length),
      open: ([$due[] | select(.why == "open")] | length),
@@ -255,21 +267,25 @@ cmd_threads() {
 # _threads_one <ts> <url> <replies file> — one thread through the model, its
 # notes drafted (or, on a dry run, only described). One JSON line on stdout:
 # {ts, url, status, drafts, dropped}. Marks the thread read unless the model
-# gave no usable answer, so a failed call is tried again next run.
+# gave no usable answer or a note could not be written, so either is tried
+# again next run.
 _threads_one() {
   local ts=$1 url=$2 replies=$3 msgs transcript out parsed status
+  # The messages stay in a file: a long thread does not fit in an argument.
+  msgs=$(mktemp "$_SLACK_TMP/msgs.XXXXXX")
   # Redacted here, in the program that reads the messages, before the text is
   # cut, shown or sent anywhere.
-  msgs=$(jq -c -L "$ROOT/lib" --rawfile secrets_tsv "$SECRETS_TSV" --arg ts "$ts" --slurpfile r "$replies" "
+  jq -c -L "$ROOT/lib" --rawfile secrets_tsv "$SECRETS_TSV" --arg ts "$ts" --slurpfile r "$replies" "
     include \"threads\";
     $(secrets_jq_defs)
-    threads_messages(.; \$ts; (\$r[0].messages // [])) | map(.text |= (secrets_redact | threads_cut))" "$_THREADS_IN") || msgs=""
-  if [[ -z $msgs || $msgs == '[]' ]]; then
+    threads_messages(.; \$ts; (\$r[0].messages // [])) | map(.text |= (secrets_redact | threads_cut))" "$_THREADS_IN" >"$msgs" ||
+    : >"$msgs"
+  if ! jq -e 'length > 0' "$msgs" >/dev/null 2>&1; then
     log "${url:-$ts}: its messages could not be read or redacted — left for the next run"
     jq -nc --arg ts "$ts" --arg url "$url" '{ts: $ts, url: $url, status: "unreadable", why: "messages unreadable", drafts: [], dropped: []}'
     return 0
   fi
-  transcript=$(jq -r -L "$ROOT/lib" 'include "threads"; threads_transcript' <<<"$msgs")
+  transcript=$(jq -r -L "$ROOT/lib" 'include "threads"; threads_transcript' "$msgs")
 
   out=$( {
     cat "$ROOT/prompts/threads.md"
@@ -280,8 +296,8 @@ _threads_one() {
     status=none
     parsed='{"notes": [], "dropped": []}'
   elif model_output_ok "$out" '^[[:space:]]*REPO:'; then
-    parsed=$(jq -Rs -c -L "$ROOT/lib" --argjson msgs "$msgs" --argjson repos "$_THREADS_KNOWN" \
-      'include "threads"; threads_parse($msgs; $repos)' <<<"$out") || parsed=""
+    parsed=$(jq -Rs -c -L "$ROOT/lib" --slurpfile msgs "$msgs" --argjson repos "$_THREADS_KNOWN" \
+      'include "threads"; threads_parse($msgs[0]; $repos)' <<<"$out") || parsed=""
   fi
   if [[ -z ${parsed:-} ]]; then
     log "${url:-$ts}: no usable answer from the model — left for the next run"
@@ -289,14 +305,13 @@ _threads_one() {
     return 0
   fi
 
-  local thread note draft body file id dest=$DIR/notes/draft drafts='[]' dropped
+  local thread note draft body file id dest=$DIR/notes/draft drafts='[]' dropped unwritten=0
   thread=$(jq -nc --arg ts "$ts" --arg url "$url" '{ts: $ts, url: (if $url == "" then null else $url end)}')
   dropped=$(jq -c '.dropped' <<<"$parsed")
-  [[ $_THREADS_DRY == true ]] || mkdir -p "$dest"
   while IFS= read -r note; do
     [[ -n $note ]] || continue
-    draft=$(jq -c -L "$ROOT/lib" -n --argjson t "$thread" --argjson m "$msgs" --argjson n "$note" \
-      'include "threads"; threads_draft($t; $m; $n)')
+    draft=$(jq -c -L "$ROOT/lib" -n --argjson t "$thread" --slurpfile m "$msgs" --argjson n "$note" \
+      'include "threads"; threads_draft($t; $m[0]; $n)')
     body=$(jq -r '.body' <<<"$draft")
     # The same screen as a note written by hand, over everything that would be
     # published: the body and the lines naming where it came from.
@@ -313,6 +328,7 @@ $(jq -r '.front | join("\n")' <<<"$draft")" "$COMPANY" >/dev/null 2>&1; then
       if [[ -z $file ]]; then
         log "${url:-$ts}: a draft could not be written in $dest"
         dropped=$(jq -c --argjson d "$draft" '. + [{why: "could not be written", from: $d.from, text: ""}]' <<<"$dropped")
+        unwritten=$((unwritten + 1))
         continue
       fi
     fi
@@ -323,7 +339,14 @@ $(jq -r '.front | join("\n")' <<<"$draft")" "$COMPANY" >/dev/null 2>&1; then
   done < <(jq -c '.notes[]' <<<"$parsed")
 
   status=${status:-$([[ $(jq length <<<"$drafts") -gt 0 ]] && echo drafted || echo "nothing kept")}
-  if [[ $_THREADS_DRY == false ]]; then
+  # A note the model wrote and the disk refused is not lost: the thread stays
+  # unread and the next run asks again. The drafts that were written stay, so
+  # that run may write one twice; `orgami drafts` shows both, which is better
+  # than a note nobody will see.
+  if ((unwritten > 0)); then
+    status="write failed"
+    log "${url:-$ts}: $unwritten note(s) could not be written — the thread is left for the next run"
+  elif [[ $_THREADS_DRY == false ]]; then
     _threads_state_set "$NOW_DIR/threads-done.json" "$_THREADS_CHANNEL:$ts" \
       "$(jq -nc --arg at "$(jq -rn --argjson e "$(now_epoch)" '$e | todate')" --arg s "$status" --argjson d "$drafts" \
         '{read_at: $at, result: $s, drafts: [$d[].id]}')"
