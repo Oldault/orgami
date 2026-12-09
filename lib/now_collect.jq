@@ -48,9 +48,13 @@ def nc_pr_item(redact):
               title: (($p.title // "") | redact),
               body: (($p.bodyText // "") | redact | .[0:600])}};
 
-# The pulled search nodes to the collector's output. An `org:` search answers
-# for every repository in the organization; only the watched ones are kept.
-def nc_prs_output($repos; $query; redact):
+# The pulled search nodes to the collector's output. Only the watched
+# repositories are kept, matched without case, as GitHub spells a name the way
+# it was created. $queries is one search to a line; $metas the {issue_count,
+# read} of each. A search that matched more than it read was cut at GitHub's
+# cap, and the reading says so. $unreadable names the watched repositories
+# GitHub refused to search.
+def nc_prs_output($repos; $queries; $metas; $unreadable; redact):
   ($repos | map(ascii_downcase)) as $want
   | [.[]
      | select(type == "object" and .number != null)
@@ -58,7 +62,12 @@ def nc_prs_output($repos; $query; redact):
      | nc_pr_item(redact)]
   | unique_by(.id)
   | sort_by(.updated) | reverse
-  | {ok: true, count: length, query: $query, items: .};
+  | {ok: true,
+     count: length,
+     query: ($queries | split("\n") | map(select(. != "")) | join("; ")),
+     truncated: any($metas[]; (.issue_count // 0) > (.read // 0)),
+     unreadable: $unreadable,
+     items: .};
 
 # --- branches pushed with no pull request -----------------------------------------
 
@@ -93,7 +102,7 @@ def nc_probe_query($n; $nt):
   + ([range(0; $n) as $i
       | " b\($i): ref(qualifiedName: $b\($i)) { target { oid }"
         + " associatedPullRequests(first: 5, orderBy: {field: UPDATED_AT, direction: DESC})"
-        + " { nodes { number state headRefName baseRefName } } }"
+        + " { nodes { number state headRefName baseRefName mergedAt closedAt } } }"
         + ([range(0; $nt) as $k
             | " b\($i)_t\($k): ref(qualifiedName: $t\($k)) { compare(headRef: $b\($i)) { aheadBy behindBy status } }"]
            | join(""))]
@@ -114,12 +123,20 @@ def nc_attach($chunk; $trunks):
 
 # Why a probed branch is not work in flight, or null when it is. A pull request
 # counts only when its head is this branch: associatedPullRequests also answers
-# for pull requests merged into it.
+# for pull requests merged into it. A merged or closed one counts only when the
+# push came before it ended: a branch kept after a squash-merge and pushed to
+# again is new work that has no pull request yet. A minute of slack covers the
+# two clocks; with no end date the pull request counts, as before.
 def nc_drop_reason:
   . as $c
   | if .ref == null then "deleted"
     else
-      [(.ref.associatedPullRequests.nodes // [])[] | select(.headRefName == $c.branch) | .state] as $s
+      [(.ref.associatedPullRequests.nodes // [])[]
+       | select(.headRefName == $c.branch)
+       | select(.state == "OPEN"
+                or (((.mergedAt // .closedAt) | nc_epoch) as $ended
+                    | ($ended == null or $c.epoch == null or $c.epoch <= $ended + 60)))
+       | .state] as $s
       | if any($s[]; . == "OPEN") then "open_pr"
         elif any($s[]; . == "MERGED") then "merged_pr"
         elif any($s[]; . == "CLOSED") then "closed_pr"

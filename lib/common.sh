@@ -462,3 +462,28 @@ git_fetch_age() {
   [[ -e $fh ]] || return 0
   echo $(($(now_epoch) - $(file_mtime "$fh")))
 }
+
+# json_test <filter> [file] — jq -e that also fails on no input at all. jq 1.6
+# exits 0 on an empty file, so an empty answer from a failed call would pass
+# a plain `jq -e` guard; `input` with -n fails on nothing in every version.
+json_test() { jq -en "input | $1" "${@:2}" >/dev/null 2>&1 || return 1; }
+
+# now_budget_start, then now_budget_secs <cap> — a source's own time budget
+# within the refresh: NOW_SOURCE_BUDGET seconds of wall clock (default 45,
+# under the refresh's 60), so a slow source stops and reports what it has
+# instead of running into the deadline that throws away every other source.
+# now_budget_secs prints the deadline for the next call: <cap>, or less when
+# less is left, 0 when it is spent; <cap> itself when no budget was started.
+# SECONDS, not now_epoch: the clock tests fix must not freeze the budget.
+now_budget_start() {
+  local b=${NOW_SOURCE_BUDGET:-45}
+  [[ $b =~ ^[0-9]+$ ]] || b=45
+  _NOW_BUDGET_END=$((SECONDS + b))
+}
+now_budget_secs() {
+  local cap=$1 left
+  [[ -n ${_NOW_BUDGET_END-} ]] || { echo "$cap"; return 0; }
+  left=$((_NOW_BUDGET_END - SECONDS))
+  ((left > 0)) || left=0
+  echo $((left < cap ? left : cap))
+}

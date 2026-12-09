@@ -8,21 +8,27 @@
 
 # now_ci_fetch <repo> <branch> — the raw response for one branch on stdout. An
 # empty branch asks for no ref at all, which still answers defaultBranchRef.
+# Each call gets 30 s, or what is left of the source's budget (now_budget_secs).
 now_ci_fetch() {
-  local repo=$1 branch=$2 out err why st
+  local repo=$1 branch=$2 out err why st secs
+  secs=$(now_budget_secs 30)
+  if ((secs <= 0)); then
+    echo "trunk CI for $ORG/$repo ${branch:-default branch}: no time left in this run" >&2
+    return 1
+  fi
   err=$(mktemp)
-  out=$(run_with_timeout 30 gh api graphql -F query="@$ROOT/lib/now_ci.graphql" \
-    -f owner="$ORG" -f name="$repo" -f q="refs/heads/$branch" 2>"$err") || {
+  out=$(run_with_timeout "$secs" gh api graphql -F query="@$ROOT/lib/now_ci.graphql" \
+    -f owner="$ORG" -f name="$repo" -f q="refs/heads/$branch" </dev/null 2>"$err") || {
     st=$?
     why=$(head -1 "$err")
     rm -f "$err"
-    [[ $st -ne 124 ]] || why="no answer within 30 s"
+    [[ $st -ne 124 ]] || why="no answer within $secs s"
     echo "trunk CI for $ORG/$repo ${branch:-default branch}: ${why:-gh exited $st} — check: gh auth status" >&2
     return 1
   }
   rm -f "$err"
   # gh exits 0 on a repository the token cannot see: data.repository is null.
-  jq -e '.data.repository | type == "object"' <<<"$out" >/dev/null 2>&1 || {
+  json_test '.data.repository | type == "object"' <<<"$out" || {
     echo "trunk CI for $ORG/$repo: no such repository, or the token cannot read it — check: gh repo view $ORG/$repo" >&2
     return 1
   }
@@ -47,8 +53,12 @@ _now_ci_read() {
 # trunk is `trunk` still has a CI line.
 now_collect_ci() {
   local out=$1 repo=$2 trunks=$3 checks=$4 deploys=$5
-  local a dir resp t f default="" used_default=false now tmp skipped
+  local a dir resp t f default="" used_default=false now tmp skipped tdir
   local -a names=() files=()
+  # Scratch in the refresh's work dir, which its trap removes when the
+  # deadline kills the run; elsewhere mktemp's usual place.
+  if [[ -n ${_NOW_WORK-} && -d ${_NOW_WORK-} ]]; then tdir=$_NOW_WORK; else tdir=${TMPDIR:-/tmp}; fi
+  local -x TMPDIR=$tdir
 
   for a in "$trunks" "$checks" "$deploys"; do
     jq -e 'type == "array" and all(.[]; type == "string")' <<<"$a" >/dev/null 2>&1 || {
@@ -58,13 +68,14 @@ now_collect_ci() {
   done
   mapfile -t names < <(jq -r '.[]' <<<"$trunks")
   skipped='[]'
+  now_budget_start
   now=$(now_epoch)
   dir=$(mktemp -d)
 
   for t in "${names[@]}"; do
     resp=$(now_ci_fetch "$repo" "$t") || { rm -rf "$dir"; return 1; }
     default=$(jq -r '.data.repository.defaultBranchRef.name // empty' <<<"$resp")
-    if jq -e '.data.repository.ref != null' <<<"$resp" >/dev/null; then
+    if json_test '.data.repository.ref != null' <<<"$resp"; then
       f="$dir/${#files[@]}.json"
       _now_ci_read "$f" "$repo" "$t" "$resp" "$checks" "$deploys" "$now" || { rm -rf "$dir"; return 1; }
       files+=("$f")
@@ -82,7 +93,7 @@ now_collect_ci() {
     # An empty repository has no default branch, and so no CI to read.
     if [[ -n $default ]]; then
       resp=$(now_ci_fetch "$repo" "$default") || { rm -rf "$dir"; return 1; }
-      if jq -e '.data.repository.ref != null' <<<"$resp" >/dev/null; then
+      if json_test '.data.repository.ref != null' <<<"$resp"; then
         f="$dir/0.json"
         _now_ci_read "$f" "$repo" "$default" "$resp" "$checks" "$deploys" "$now" || { rm -rf "$dir"; return 1; }
         files+=("$f")

@@ -115,6 +115,7 @@ check "beyond filtered" "$(field .state "$(ci beyond '["build"]')")" '"green"'
 cat >"$tmp/bin/gh" <<'EOF'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >>"$GH_LOG"
+[[ -z ${STUB_TMPDIR_LOG-} ]] || echo "${TMPDIR-}" >>"$STUB_TMPDIR_LOG"
 for a in "$@"; do
   case $a in q=refs/heads/*) b=${a#q=refs/heads/} ;; esac
 done
@@ -199,6 +200,27 @@ serve main=norepo
 now_collect_ci "$out" shop '["main"]' '[]' '[]' 2>"$tmp/err" && st=0 || st=$?
 check "no repo status" "$st" 1
 grep -q 'no such repository' "$tmp/err" || { echo "FAIL no repo reason: $(cat "$tmp/err")" >&2; fail=1; }
+
+# An empty answer with status 0 is no answer: jq 1.6 lets `jq -e` pass on no
+# input, which would read it as a repository with nothing to say.
+serve
+: >"$SERVE/main.json"
+now_collect_ci "$out" shop '["main"]' '[]' '[]' 2>"$tmp/err" && st=0 || st=$?
+check "empty answer status" "$st" 1
+grep -q 'no such repository' "$tmp/err" || { echo "FAIL empty answer reason: $(cat "$tmp/err")" >&2; fail=1; }
+
+# A spent budget makes no call, and says so.
+serve main=merge
+NOW_SOURCE_BUDGET=0 now_collect_ci "$out" shop '["main"]' '[]' '[]' 2>"$tmp/err" && st=0 || st=$?
+check "spent budget" "$st:$(wc -l <"$GH_LOG" | tr -d ' ')" "1:0"
+grep -q 'no time left' "$tmp/err" || { echo "FAIL spent budget reason: $(cat "$tmp/err")" >&2; fail=1; }
+
+# Inside a refresh, scratch goes in its work dir, which its trap removes when
+# the deadline kills the run.
+serve main=merge
+mkdir -p "$tmp/work"
+(_NOW_WORK=$tmp/work; export STUB_TMPDIR_LOG=$tmp/tmpdirs; now_collect_ci "$out" shop '["main"]' '[]' '[]' 2>/dev/null)
+check "scratch in the refresh work dir" "$(sort -u "$tmp/tmpdirs")" "$tmp/work"
 
 # Bad config JSON is refused before any call.
 serve main=merge

@@ -34,13 +34,22 @@ if [[ $1 == api && $2 == users/* ]]; then
   exit 0
 fi
 
+[[ -z ${STUB_TMPDIR_LOG-} ]] || echo "${TMPDIR-}" >>"$STUB_TMPDIR_LOG"
+
 if [[ $1 == api && $2 == graphql ]] && has 'query=@*/now.graphql' "$@"; then
   [[ -z ${GH_FAIL_SEARCH-} ]] || { echo "gh: HTTP 502: Bad Gateway" >&2; exit 1; }
-  if has 'after=c1' "$@"; then cat "$STUB_FIX/search-2.json"; else cat "$STUB_FIX/search-1.json"; fi
+  [[ -z ${GH_SLOW_SEARCH-} ]] || exec sleep 5
+  if [[ -n ${GH_UNSEARCHABLE-} ]] && has "q=*repo:acme/$GH_UNSEARCHABLE*" "$@"; then
+    echo "gh: The listed users and repositories cannot be searched either because the resources do not exist or you do not have permission to view them." >&2
+    exit 1
+  fi
+  if has 'after=c1' "$@"; then f=$STUB_FIX/search-2.json; else f=$STUB_FIX/search-1.json; fi
+  jq --argjson n "${GH_ISSUE_COUNT:-4}" '.data.search.issueCount = $n' "$f"
   exit 0
 fi
 
 if [[ $1 == api && $2 == graphql ]] && has 'query=*compare(headRef*' "$@"; then
+  # A GitHub timeout: gh exits 1 with nothing on stdout.
   [[ -z ${GH_FAIL_PROBE-} ]] || { echo "gh: Something went wrong while executing your query." >&2; exit 1; }
   vars='{}'
   args=("$@")
@@ -87,6 +96,8 @@ if [[ $1 == api && $2 == -i ]]; then
 fi
 
 if [[ $1 == api && $2 == repos/*/compare/* ]]; then
+  [[ -z ${GH_SLOW_COMPARE-} ]] || sleep 1
+  [[ -z ${GH_EMPTY_COMPARE-} ]] || exit 0
   bh=${2#*/compare/}
   bh=${bh%%\?*}
   dec() { printf '%b' "$(sed 's/%\([0-9A-Fa-f][0-9A-Fa-f]\)/\\x\1/g' <<<"$1")"; }
@@ -121,11 +132,12 @@ out=$tmp/out/prs.json
 stdout=$(now_collect_prs "$out" '["shop"]' 2>"$tmp/err") && st=0 || st=$?
 check "prs status" "$st" 0
 check "prs stdout" "$stdout" ""
-check "prs query" "$(jq -r .query "$out")" "is:pr is:open repo:acme/shop"
+check "prs query" "$(jq -r .query "$out")" "is:pr is:open sort:updated-desc repo:acme/shop"
 check "prs search argv" "$(jq -s -c '[.[] | select(.[1] == "graphql")][0] | [.[] | select(startswith("query=") or startswith("first=") or startswith("q="))]' "$STUB_LOG")" \
-  "[\"query=@$root/lib/now.graphql\",\"q=is:pr is:open repo:acme/shop\",\"first=25\"]"
+  "[\"query=@$root/lib/now.graphql\",\"q=is:pr is:open sort:updated-desc repo:acme/shop\",\"first=25\"]"
 check "prs pages" "$(calls '^after=c1$')" 1
 check "prs count" "$(jq -c '[.ok, .count, [.items[].id]]' "$out")" '[true,3,["pr:Shop#104","pr:shop#101","pr:shop#102"]]'
+check "prs not cut" "$(jq -c '[.truncated, .unreadable]' "$out")" '[false,[]]'
 p101=$(jq -c '.items[] | select(.number == 101)' "$out")
 check "pr id" "$(jq -r .id <<<"$p101")" "pr:shop#101"
 check "pr fields" "$(jq -c '[.type, .repo, .branch, .base, .author, .draft, .created, .updated, .checks]' <<<"$p101")" \
@@ -148,13 +160,42 @@ p104=$(jq -c '.items[] | select(.number == 104)' "$out")
 check "pr no rollup, own ref" "$(jq -c '[.checks, .refs]' <<<"$p104")" '[null,[]]'
 check "prs file mode" "$(stat -c %a "$out" 2>/dev/null || stat -f %Lp "$out")" 600
 
-# More than five repositories: an org search, filtered to the list.
+# More than five repositories: searches of five named repositories each, never
+# an org: search, whose 1000-result cap stale PRs in unwatched repos could fill.
 : >"$STUB_LOG"
 now_collect_prs "$out" '["shop","a","b","c","d","e"]' 2>/dev/null
-check "prs org query" "$(jq -r .query "$out")" "is:pr is:open org:acme"
-check "prs org filter" "$(jq -c '[.items[].repo] | unique' "$out")" '["Shop","shop"]'
+check "prs batched queries" "$(jq -r .query "$out")" \
+  "is:pr is:open sort:updated-desc repo:acme/shop repo:acme/a repo:acme/b repo:acme/c repo:acme/d; is:pr is:open sort:updated-desc repo:acme/e"
+check "prs no org search" "$(calls '^q=.*org:')" 0
+check "prs batch filter" "$(jq -c '[.items[].repo] | unique' "$out")" '["Shop","shop"]'
 now_collect_prs "$out" '["shop","other","a","b","c","d"]' 2>/dev/null
-check "prs org filter keeps listed" "$(jq -c '[.items[].number] | sort' "$out")" '[101,102,103,104]'
+check "prs batch filter keeps listed" "$(jq -c '[.items[].number] | sort' "$out")" '[101,102,103,104]'
+
+# A search that matched more than it read was cut, and says so.
+GH_ISSUE_COUNT=1200 now_collect_prs "$out" '["shop"]' 2>/dev/null
+check "prs truncated" "$(jq -c '[.ok, .truncated, .count]' "$out")" '[true,true,3]'
+
+# One watched repo GitHub will not search (deleted, renamed, SSO): the batch is
+# searched again a repo at a time, and only that one is set aside.
+: >"$STUB_LOG"
+GH_UNSEARCHABLE=gone now_collect_prs "$out" '["shop","gone"]' 2>"$tmp/err" && st=0 || st=$?
+check "prs unsearchable status" "$st:$(cat "$tmp/err")" "0:"
+check "prs unsearchable kept the rest" "$(jq -c '[.ok, .count, .unreadable]' "$out")" '[true,3,["gone"]]'
+check "prs unsearchable retried alone" "$(jq -s -c '[.[] | .[] | select(startswith("q=")) | select(test("after") | not)] | unique' "$STUB_LOG")" \
+  '["q=is:pr is:open sort:updated-desc repo:acme/gone","q=is:pr is:open sort:updated-desc repo:acme/shop","q=is:pr is:open sort:updated-desc repo:acme/shop repo:acme/gone"]'
+before=$(cat "$out")
+GH_UNSEARCHABLE=gone now_collect_prs "$out" '["gone"]' 2>"$tmp/err" && st=0 || st=$?
+check "prs nothing searchable" "$st:$(wc -l <"$tmp/err" | tr -d ' ')" "1:1"
+ok "prs nothing searchable says which" "$(grep -q 'cannot search any watched repository (gone)' "$tmp/err" && echo true || echo false)"
+check "prs nothing searchable keeps the file" "$(cat "$out")" "$before"
+
+# The search has a deadline of its own: the source's budget, at most 30 s.
+start=$SECONDS
+NOW_SOURCE_BUDGET=1 GH_SLOW_SEARCH=1 now_collect_prs "$out" '["shop"]' 2>"$tmp/err" && st=0 || st=$?
+check "prs slow search status" "$st" 1
+ok "prs slow search says why" "$(grep -q 'no answer within 1 s' "$tmp/err" && echo true || echo false)"
+ok "prs slow search stops in time" "$( ((SECONDS - start < 5)) && echo true || echo false)"
+check "prs slow search keeps the file" "$(cat "$out")" "$before"
 
 # A failed search: 1, one line, the previous reading untouched.
 before=$(cat "$out")
@@ -259,6 +300,45 @@ check "probe failure says why" "$(cat "$tmp/err.GH_FAIL_PROBE")" \
 now_collect_branches "$out" shop '"staging"' 48 30 100 2>"$tmp/err" && st=0 || st=$?
 check "bad trunks" "$st:$(wc -l <"$tmp/err" | tr -d ' ')" "1:1"
 check "no stray temp files" "$(find "$tmp/out" -name '*.json.*' | wc -l | tr -d ' ')" 0
+
+# An empty answer is never a good one. jq 1.6 lets `jq -e` pass on no input,
+# so a compare that answered nothing must still read as a failed compare.
+GH_EMPTY_COMPARE=1 now_collect_branches "$out" shop '["staging","main","dev"]' 48 30 100 2>/dev/null
+check "empty compare is a compare error" \
+  "$(jq -c '[.compared, .skipped, ([.items[] | select(.unrelated | not) | .compare_error] | unique)]' "$out")" '[0,0,[true]]'
+
+# A merged or closed pull request ends the branch's work only up to its end:
+# a branch kept after a squash-merge and pushed to again is new work.
+ok "probe asks when a PR ended" "$(jq -n -r -L lib 'include "now_collect"; nc_probe_query(1; 1) | test("mergedAt closedAt")')"
+drops=$(jq -n -c -L lib 'include "now_collect";
+  def c($b; $e; $pr): {branch: $b, epoch: $e, pushed_at: "x", author: "a",
+    ref: {associatedPullRequests: {nodes: [$pr + {headRefName: $b}]}}, cmp: [{trunk: "dev", ahead: 2, behind: 0}]};
+  [c("reused"; 1796817600; {state: "MERGED", mergedAt: "2026-12-08T12:00:00Z", closedAt: "2026-12-08T12:00:00Z"}),
+   c("merged"; 1796731230; {state: "MERGED", mergedAt: "2026-12-08T12:00:00Z", closedAt: "2026-12-08T12:00:00Z"}),
+   c("reopened"; 1796817600; {state: "CLOSED", mergedAt: null, closedAt: "2026-12-08T12:00:00Z"}),
+   c("closed"; 1796700000; {state: "CLOSED", mergedAt: null, closedAt: "2026-12-08T12:00:00Z"}),
+   c("undated"; 1796817600; {state: "MERGED"})]
+  | nc_classify(100) | [.dropped.merged_pr, .dropped.closed_pr, [.kept[].branch]]')
+check "pushed after the PR ended is kept" "$drops" '[2,1,["reused","reopened"]]'
+
+# A spent budget stops the compares like max_branches does: the reading is
+# written with what was compared, the rest counted, and the cut said.
+start=$SECONDS
+NOW_SOURCE_BUDGET=3 GH_SLOW_COMPARE=1 now_collect_branches "$out" shop '["staging","main","dev"]' 48 30 100 2>"$tmp/err" && st=0 || st=$?
+check "budget status" "$st:$(cat "$tmp/err")" "0:"
+check "budget cut" "$(jq -c '[.ok, .out_of_time, .truncated, (.compared + .skipped > .compared)]' "$out")" '[true,true,true,true]'
+ok "budget stops in time" "$( ((SECONDS - start <= 5)) && echo true || echo false)"
+now_collect_branches "$out" shop '["staging","main","dev"]' 48 30 100 2>/dev/null
+check "budget not spent" "$(jq -c '[.out_of_time, .truncated]' "$out")" '[false,false]'
+
+# Inside a refresh, scratch goes in its work dir, which its trap removes when
+# the deadline kills the run; a killed collector cleans up nothing itself.
+mkdir -p "$tmp/work"
+: >"$tmp/tmpdirs"
+(_NOW_WORK=$tmp/work; export STUB_TMPDIR_LOG=$tmp/tmpdirs
+  now_collect_branches "$out" shop '["staging","main"]' 48 30 100 2>/dev/null
+  now_collect_prs "$tmp/out/prs.json" '["shop"]' 2>/dev/null)
+check "scratch in the refresh work dir" "$(sort -u "$tmp/tmpdirs")" "$tmp/work"
 
 [[ $fail == 0 ]] && echo "now_collect: ok"
 exit "$fail"

@@ -93,5 +93,52 @@ export GH_LOG="$tmp/gh.log"
   check "page after" "$(cat "$GH_LOG")" "api graphql -F query=@$root/lib/prs.graphql -f q=org:acme -f after=cur"
 ) || fail=1
 
+# pull_search's page cap follows the page size (GitHub answers 1000 results at
+# most), and the meta file carries what the search matched and what was read.
+cat >"$stub/gh" <<'STUB'
+#!/usr/bin/env bash
+echo "$*" >>"$GH_LOG"
+[[ -z ${GH_SLOW-} ]] || exec sleep 5
+echo '{"data":{"search":{"issueCount":5000,"pageInfo":{"hasNextPage":true,"endCursor":"c"},"nodes":[{"number":1}]}}}'
+STUB
+(
+  PATH="$stub:$PATH"
+  : >"$GH_LOG"
+  pull_search "org:acme is:pr" "$tmp/own.graphql" 25 "$tmp/meta.json" >/dev/null 2>"$tmp/log"
+  check "page cap at size 25" "$(wc -l <"$GH_LOG" | tr -d ' ')" 40
+  check "meta" "$(jq -c . "$tmp/meta.json")" '{"issue_count":5000,"read":40}'
+  check "cap log" "$(grep -c "stopping at 40 of 5000 results" "$tmp/log")" 1
+  : >"$GH_LOG"
+  pull_search "org:acme is:pr" >/dev/null 2>&1
+  check "page cap at the default 50" "$(wc -l <"$GH_LOG" | tr -d ' ')" 20
+
+  # A page has a deadline: 30 s, or what a started budget has left.
+  start=$SECONDS
+  st=0
+  (NOW_SOURCE_BUDGET=1 now_budget_start; GH_SLOW=1 pull_page "org:acme") >/dev/null 2>"$tmp/log" || st=$?
+  check "slow page status" "$st" 1
+  check "slow page says why" "$(grep -c "GitHub search for .org:acme. had no answer within 1 s" "$tmp/log")" 1
+  check "slow page stops in time" "$( ((SECONDS - start < 5)) && echo yes || echo no)" yes
+  st=0
+  (NOW_SOURCE_BUDGET=0 now_budget_start; pull_page "org:acme") >/dev/null 2>"$tmp/log" || st=$?
+  check "spent budget makes no call" "$st:$(grep -c 'no time left' "$tmp/log")" "1:1"
+) || fail=1
+
+# json_test fails on no input in every jq; jq 1.6's -e passes it.
+st=0; json_test 'true' </dev/null || st=$?
+check "json_test empty" "$st" 1
+st=0; json_test '.a == 1' <<<'{"a":1}' || st=$?
+check "json_test true" "$st" 0
+st=0; json_test '.a == 1' <<<'{"a":2}' || st=$?
+check "json_test false" "$st" 1
+: >"$tmp/empty.json"
+st=0; json_test 'true' "$tmp/empty.json" || st=$?
+check "json_test empty file" "$st" 1
+
+# now_budget_secs: the cap without a budget, then what is left, never below 0.
+check "budget unset" "$(unset _NOW_BUDGET_END; now_budget_secs 30)" 30
+check "budget left" "$(NOW_SOURCE_BUDGET=10 now_budget_start; now_budget_secs 30):$(NOW_SOURCE_BUDGET=100 now_budget_start; now_budget_secs 30)" "10:30"
+check "budget spent" "$(NOW_SOURCE_BUDGET=0 now_budget_start; now_budget_secs 30)" 0
+
 (( fail == 0 )) && echo "now_helpers_test: ok"
 exit "$fail"
