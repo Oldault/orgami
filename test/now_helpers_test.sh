@@ -70,6 +70,20 @@ check "fetch age worktree" "$(ORGAMI_NOW_EPOCH=1700000090 git_fetch_age "$tmp/wt
 check "fetch age main" "$(ORGAMI_NOW_EPOCH=1700000090 git_fetch_age "$repo")" 90
 check "fetch age subdir" "$(mkdir -p "$repo/sub"; ORGAMI_NOW_EPOCH=1700000090 git_fetch_age "$repo/sub")" 90
 
+# near_fetch_age lives in common.sh beside git_fetch_age: where.sh reads it
+# without loading near.sh. FETCH_HEAD dates the trunk only when it names it,
+# else the remote ref's own reflog line does, else FETCH_HEAD alone.
+check "near_fetch_age in common.sh" "$(declare -F near_fetch_age)" near_fetch_age
+printf 'abc\t\tbranch %s of https://example.invalid/x\n' "'dev'" >"$repo/.git/FETCH_HEAD"
+touch -d @1700000000 "$repo/.git/FETCH_HEAD"
+check "trunk fetch age named" "$(ORGAMI_NOW_EPOCH=1700000090 near_fetch_age "$tmp/wt" dev)" 90
+mkdir -p "$repo/.git/logs/refs/remotes/origin"
+printf '%s %s t <t@t> 1699990000 +0000\tfetch: fast-forward\n' "$(printf '0%.0s' {1..40})" "$(printf '1%.0s' {1..40})" \
+  >"$repo/.git/logs/refs/remotes/origin/main"
+check "trunk fetch age reflog" "$(ORGAMI_NOW_EPOCH=1700000090 near_fetch_age "$tmp/wt" main)" 10090
+check "trunk fetch age fallback" "$(ORGAMI_NOW_EPOCH=1700000090 near_fetch_age "$tmp/wt" staging)" 90
+check "where.sh loads no near.sh" "$(grep -c 'lib/near.sh' lib/where.sh || true)" 0
+
 # pull_search argv
 stub="$tmp/stub"
 mkdir -p "$stub"

@@ -10,8 +10,6 @@
 
 # shellcheck source=lib/now.sh
 source "$ROOT/lib/now.sh"
-# shellcheck source=lib/near.sh
-declare -F near_fetch_age >/dev/null || source "$ROOT/lib/near.sh"
 
 WHERE_USAGE='orgami where <PR number | sha | branch> [--repo R] [--on staging,main,dev] [--no-fetch] [--json]
        orgami where --gap <from> <to> [--repo R] [--since 30d] [--no-fetch] [--json]'

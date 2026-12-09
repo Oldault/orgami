@@ -87,34 +87,6 @@ _near_ref() {
   fi
 }
 
-# near_fetch_age <dir> <trunk> — seconds since origin/<trunk> was last brought
-# in: FETCH_HEAD's time when the last fetch named that branch, else the time
-# the remote ref last moved, else FETCH_HEAD's time. FETCH_HEAD alone dates the
-# last fetch of anything, which may not have touched this trunk at all.
-near_fetch_age() {
-  local dir=$1 t=$2 common fh rl line
-  local -a f=()
-  common=$(git -C "$dir" rev-parse --git-common-dir 2>/dev/null) || return 0
-  [[ $common == /* ]] || common="$dir/$common"
-  fh=$common/FETCH_HEAD
-  if [[ -f $fh ]] && grep -qF -- $'\t'"branch '$t' of " "$fh"; then
-    echo $(($(now_epoch) - $(file_mtime "$fh")))
-    return 0
-  fi
-  # The reflog file is read, not `git log -g`: the hook runs no git log. Its
-  # last line is "<old> <new> <who> <epoch> <tz>\t<message>".
-  rl=$common/logs/refs/remotes/origin/$t
-  if [[ -f $rl ]]; then
-    line=$(tail -n 1 "$rl")
-    read -r -a f <<<"${line%%$'\t'*}"
-    if ((${#f[@]} >= 2)) && [[ ${f[${#f[@]}-2]} =~ ^[0-9]+$ ]]; then
-      echo $(($(now_epoch) - ${f[${#f[@]}-2]}))
-      return 0
-    fi
-  fi
-  git_fetch_age "$dir"
-}
-
 # _near_main <mode> <base flag> <repo flag> <file> <staged> <refresh> <timeout> [paths...]
 # Mode is text, brief, json, line, hook or alert. Hook and alert run inside a
 # subshell whose every failure is silence, so a die here is the "say nothing"
