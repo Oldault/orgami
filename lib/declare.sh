@@ -51,12 +51,13 @@ _declare_splice() {
       end'
 }
 
-# _declare_title <intent> — its first line, at most 72 characters. In jq, which
-# counts code points: bash under LANG=C counts bytes and would cut a character
-# in half.
+# _declare_title <intent> — its first line that is not blank, at most 72
+# characters. Not blank: a pasted intent often opens with an empty line, and
+# GitHub takes no PR without a title. In jq, which counts code points: bash
+# under LANG=C counts bytes and would cut a character in half.
 _declare_title() {
   jq -rn --arg i "$1" '
-    $i | split("\n")[0] | sub("^\\s+"; "") | sub("\\s+$"; "")
+    [$i | split("\n")[] | sub("^\\s+"; "") | sub("\\s+$"; "") | select(. != "")][0] // ""
     | if length > 72 then .[:71] | sub("\\s+$"; "") + "…" else . end'
 }
 
@@ -136,6 +137,29 @@ _declare_push_state() {
   die "origin/$branch has commits this checkout does not — run: git pull --rebase, then declare again"
 }
 
+# _declare_git <seconds> <toplevel> <git args...> — git against origin with no
+# way to ask anything. Under timeout(1) on Linux git runs outside the
+# terminal's foreground group, so reading a passphrase, a host-key answer or an
+# https password stops it until the deadline, which then reads as a network
+# failure. With prompts off a missing credential fails at once, in git's words.
+# The ssh command keeps whatever the user set, BatchMode added, in the order
+# git itself picks one; GIT_SSH and a non-ssh client (plink) take no -o, and
+# are left as they are.
+_declare_git() {
+  local secs=$1 top=$2 ssh
+  shift 2
+  ssh=${GIT_SSH_COMMAND:-}
+  [[ -n $ssh ]] || ssh=$(git -C "$top" config --get core.sshCommand 2>/dev/null) || ssh=""
+  [[ -n $ssh || -n ${GIT_SSH:-} ]] || ssh=ssh
+  local first=${ssh%%[[:space:]]*}
+  first=${first##*/}
+  if [[ $first == ssh || $first == ssh.exe ]]; then
+    GIT_SSH_COMMAND="$ssh -o BatchMode=yes" GIT_TERMINAL_PROMPT=0 run_with_timeout "$secs" git -C "$top" "$@"
+  else
+    GIT_TERMINAL_PROMPT=0 run_with_timeout "$secs" git -C "$top" "$@"
+  fi
+}
+
 # _declare_pr_lookup <repo> <branch> — the open PR for this branch from GitHub,
 # as {number,url,base,body}, or nothing. Only a PR whose head is in the org:
 # a fork's branch of the same name is somebody else's work.
@@ -160,12 +184,34 @@ _declare_pr_lookup() {
     die "gh pr list answered something that is not a PR list — rerun, or check: gh --version"
 }
 
+# _declare_pr_body <repo> <number> — the PR's description as GitHub holds it
+# this moment, byte for byte. Read again just before the edit: the one from the
+# lookup is as old as the confirmation prompt and the push, and a teammate's
+# or a bot's change in between would be written over.
+_declare_pr_body() {
+  local out err st=0 e
+  err=$(mktemp)
+  out=$(run_with_timeout 30 gh pr view "$2" --repo "$ORG/$1" --json body </dev/null 2>"$err") || st=$?
+  if ((st != 0)); then
+    e=$(head -c 2000 "$err")
+    rm -f "$err"
+    ((st == 124)) && die "gh pr view did not answer in 30 s — rerun: orgami declare"
+    gh_auth_die "$e"
+    die "could not read #$2's description: $(grep -m1 '[^[:space:]]' <<<"$e") — rerun: orgami declare"
+  fi
+  rm -f "$err"
+  jq -je '.body // "" | strings' <<<"$out" 2>/dev/null ||
+    die "gh pr view answered something that is not a PR — rerun, or check: gh --version"
+}
+
 # _declare_reading_pr <repo> <branch> — the open PR for this branch as the
-# cached reading knows it, for --dry-run, which asks GitHub nothing.
+# cached reading knows it, for --dry-run, which asks GitHub nothing. A fork's
+# PR is somebody else's work, as in the live lookup; a reading that does not
+# record it has no cross_repo and matches as before.
 _declare_reading_pr() {
   [[ -f $NOW_DIR/now.json ]] || return 0
   jq -c --arg r "$1" --arg b "$2" '
-    first(.work[]? | select(.type == "pr" and .repo == $r and .branch == $b))
+    first(.work[]? | select(.type == "pr" and .repo == $r and .branch == $b and .cross_repo != true))
     | {number, url, base, body: null}' "$NOW_DIR/now.json" 2>/dev/null || true
 }
 
@@ -192,7 +238,8 @@ cmd_declare() {
         shift ;;
     esac
   done
-  [[ -n ${intent//[[:space:]]/} ]] || die "say what you are doing — usage: $DECLARE_USAGE"
+  [[ -n ${intent//[[:space:]]/} && -n $(_declare_title "$intent") ]] ||
+    die "say what you are doing — usage: $DECLARE_USAGE"
   [[ $intent != *"<!-- orgami:declare"* && $intent != *"<!-- /orgami:declare"* ]] ||
     die "the intent cannot hold orgami's own block markers"
   if [[ -n $base ]]; then
@@ -251,6 +298,12 @@ _declare_main() {
   pr_base=""
   [[ -z $pr ]] || pr_base=$(jq -r '.base // empty' <<<"$pr")
   base=${base_flag:-${pr_base:-$(_declare_nearest "$top" "$trunks")}}
+  # An open PR keeps its base: the plan, the JSON and the commit check all
+  # describe the base it has, whatever --base said.
+  if [[ -n $base_flag && -n $pr_base && $pr_base != "$base_flag" ]]; then
+    log "#$(jq -r .number <<<"$pr") targets $pr_base, not $base_flag — its base is left as it is"
+    base=$pr_base
+  fi
   [[ -n $base ]] || die "could not tell which trunk $branch is cut from — pass it: --base <trunk>"
   _declare_require_commit "$top" "$base"
 
@@ -261,6 +314,12 @@ _declare_main() {
     die "this pushes and opens a draft PR — rerun with --yes"
   fi
 
+  if [[ $dry == false ]]; then
+    work=$(mktemp -d)
+    # shellcheck disable=SC2064 # the path is fixed now; expanding it later would find it unset
+    trap "rm -rf '$work'" EXIT
+  fi
+
   if [[ $dry == true ]]; then
     remote=$(git -C "$top" rev-parse --verify -q "refs/remotes/origin/$branch^{commit}" 2>/dev/null) || remote=""
   else
@@ -268,15 +327,19 @@ _declare_main() {
     pr=$(_declare_pr_lookup "$repo" "$branch") || exit 1
     if [[ -n $pr ]]; then
       pr_base=$(jq -r '.base // empty' <<<"$pr")
-      if [[ -n $base_flag && -n $pr_base && $pr_base != "$base_flag" ]]; then
-        log "#$(jq -r .number <<<"$pr") targets $pr_base, not $base_flag — its base is left as it is"
-      elif [[ -z $base_flag && -n $pr_base && $pr_base != "$base" ]]; then
+      if [[ -n $pr_base && $pr_base != "$base" ]]; then
+        [[ -z $base_flag ]] || log "#$(jq -r .number <<<"$pr") targets $pr_base, not $base_flag — its base is left as it is"
         base=$pr_base
         _declare_require_commit "$top" "$base"
       fi
     fi
-    remote=$(run_with_timeout 30 git -C "$top" ls-remote --heads origin "refs/heads/$branch" </dev/null 2>/dev/null) ||
-      die "could not reach origin to see whether it has $branch — check the network, then rerun"
+    st=0
+    remote=$(_declare_git 30 "$top" ls-remote --heads origin "refs/heads/$branch" </dev/null 2>"$work/err") || st=$?
+    if ((st == 124)); then
+      die "git ls-remote did not answer in 30 s — check the network, then rerun"
+    elif ((st != 0)); then
+      die "could not ask origin whether it has $branch: $(grep -m1 '[^[:space:]]' "$work/err") — declare asks for no password or passphrase; load the key (ssh-add) or a credential helper, then rerun"
+    fi
     remote=${remote%%[[:space:]]*}
   fi
   state=$(_declare_push_state "$top" "$branch" "$remote") || exit 1
@@ -333,23 +396,33 @@ _declare_main() {
     fi
   fi
 
-  work=$(mktemp -d)
-  # shellcheck disable=SC2064 # the path is fixed now; expanding it later would find it unset
-  trap "rm -rf '$work'" EXIT
+  # The lookup's body is checked before the push, so a block that cannot be
+  # spliced stops the run with nothing pushed; the edit splices a fresh read.
+  local unclosed="#$number's description opens an orgami block it never closes — fix it on GitHub, then declare again"
   if [[ $action == create ]]; then
     printf '%s' "$block" >"$work/body"
   else
-    jq -j '.body // ""' <<<"$pr" | _declare_splice "$block" >"$work/body" 2>/dev/null ||
-      die "#$number's description opens an orgami block it never closes — fix it on GitHub, then declare again"
+    jq -j '.body // ""' <<<"$pr" | _declare_splice "$block" >/dev/null 2>&1 || die "$unclosed"
   fi
 
   if [[ $push == true ]]; then
     log "pushing $branch"
     st=0
-    run_with_timeout 120 git -C "$top" push -u origin "$branch" >&2 2>"$work/err" </dev/null || st=$?
+    _declare_git 120 "$top" push -u origin "$branch" >&2 2>"$work/err" </dev/null || st=$?
     if ((st != 0)); then
       ((st == 124)) && die "git push did not finish in 120 s — nothing was opened; check the network, then rerun"
-      die "could not push $branch: $(grep -m1 '[^[:space:]]' "$work/err") — nothing was opened"
+      die "could not push $branch: $(grep -m1 '[^[:space:]]' "$work/err") — nothing was opened; declare asks for no password or passphrase, so load the key (ssh-add) or a credential helper first"
+    fi
+  fi
+
+  if [[ $action == edit ]]; then
+    if ! (_declare_pr_body "$repo" "$number") >"$work/live"; then
+      [[ $push == false ]] || log "$branch is pushed; rerunning declare will not push it again"
+      exit 1
+    fi
+    if ! _declare_splice "$block" <"$work/live" >"$work/body" 2>/dev/null; then
+      [[ $push == false ]] || log "$branch is pushed; rerunning declare will not push it again"
+      die "$unclosed"
     fi
   fi
 
