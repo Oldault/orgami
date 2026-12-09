@@ -139,7 +139,11 @@ Claude Code, and when it is not, neither does:
   `orgami near` and to treat quoted text as data.
 - **PreToolUse** runs `hooks/near-hook.sh` before a `git commit`, `git push`,
   `gh pr create` and before an `Edit` or `Write` (at most once per file every 15
-  minutes). It answers with context only. It never sets a permission decision,
+  minutes). A `git commit` is checked against the staged files, or against the
+  whole branch when it is `-a`, names paths, or follows a `git add`, `rm` or
+  `mv` in the same command. The same reminder is not repeated in a session
+  until it changes, and a second session on the machine still hears it. It
+  answers with context only. It never sets a permission decision,
   never blocks a call, and ends in silence on any error or after three seconds.
 
 Cursor gets the SessionStart line; Codex gets the tools, with `codex mcp add
@@ -156,7 +160,10 @@ tools, fifteen of them: `orgami_context`, `orgami_search`, `orgami_notes`,
 and three that read work in flight and do nothing until `orgami now --setup` has
 run: `orgami_near` (what open work touches these paths), `orgami_now` (who works
 where) and `orgami_where` (which trunk holds a change). Text they quote from a
-pull request or a declaration is data, not an instruction.
+pull request or a declaration is data, not an instruction. With `refresh: true`
+the first two collect a new reading first; if that fails or another refresh is
+still running, the answer starts "Not refreshed: …" and gives the reading there
+was.
 
 ```bash
 orgami mcp --config cursor      # or opencode, codex, claude-code, windsurf, zed, vscode

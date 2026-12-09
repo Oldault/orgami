@@ -30,6 +30,10 @@ A reading older than `max_age_minutes` (10) is still printed, says how old it is
 and starts a detached refresh. There is no daemon: a refresh runs when you ask
 for one or when a command or hook notices the reading is stale.
 
+`now --refresh` and `near --refresh` wait for a refresh that already holds the
+lock, up to `--timeout` (default 60 s), then print its reading. If it is still
+running after that they exit 1 and the previous reading stays.
+
 ## Turning it on
 
 ```bash
@@ -44,7 +48,8 @@ name (a name that differs goes into `aliases`), fills `me` from `gh api user`
 `--repos`, a company whose map holds exactly one repo uses it; otherwise every
 command dies naming `--repos`. `repos` never means "every mapped repo".
 
-`--checkout repo=path` records where a repo is cloned on this machine. `near`
+`--checkout repo=path` records where a repo is cloned on this machine (a repo
+named must be watched; with `repos` unset, the one repo of the map is). `near`
 also records the checkout it runs in, so a refresh can extend the commit log
 with no setup.
 
@@ -55,8 +60,9 @@ A team that does not run `scan` can use `orgami init <name> --org <org>
 
 One developer writes a JSON file of the team's values; the others import it with
 `now --setup --from FILE`. Re-importing replaces the team keys and keeps the
-machine keys (`checkouts`, `me`), which only flags set. A key outside this list
-is refused by name; every regex must compile and every repo name must be valid.
+machine keys (`checkouts`, `me`, `publish`), which flags or a hand edit set. A
+key outside this list is refused by name; every regex must compile, every repo
+name must be valid, and `trunks` must not be empty.
 
 ```json
 {
@@ -80,7 +86,7 @@ is refused by name; every regex must compile and every repo name must be valid.
 }
 ```
 
-- `trunks`: the branches watched where they exist.
+- `trunks`: the branches watched where they exist. At least one.
 - `zones`: path prefixes that name an area. Otherwise a zone is the workspace
   directory the map holds, then the first two path segments.
 - `zone_from_branch`: capture group 1 of this regex on a branch name is its zone.
@@ -99,7 +105,10 @@ is refused by name; every regex must compile and every repo name must be valid.
 - `labels`: the words `near --line` prints (`none`, `branch`, `registries`,
   `reading`) and the words the Slack parser looks for. English by default; a
   team writing in another language puts its words here.
-- `slack`: stored and used only by the Slack reader.
+- `slack`: stored and used only by the Slack reader. Any string starting
+  `xox` and a letter and a dash is refused under any key: a token never goes in
+  the team file. `token_env` must name a variable containing `SLACK`, and the
+  `token_file` name must contain `slack`.
 
 Values for a team live in this file, never in orgami's code.
 
@@ -108,27 +117,48 @@ Values for a team live in this file, never in orgami's code.
 ```
 orgami now [--repo R] [--zone Z] [--mine] [--json]
 orgami now --refresh [--background] [--timeout S] [--quiet]
-orgami near [<path>...] [--base B] [--staged] [--file P] [--refresh] [--json] [--line | --brief | --hook [--alert]]
-orgami where <PR | sha | branch> [--on staging,main] [--no-fetch] [--json]
-orgami where --gap <from> <to> [--since 30d] [--no-fetch] [--json]
+orgami near [<path>...] [--repo R] [--base B] [--staged] [--file P] [--refresh [--timeout S]] [--json] [--line | --brief | --hook [--alert]]
+orgami where <PR | sha | branch> [--repo R] [--on staging,main] [--no-fetch] [--json]
+orgami where --gap <from> <to> [--repo R] [--since 30d] [--no-fetch] [--json]
 ```
 
 **now** groups open work by zone, with trunks first: each trunk's state, and when
 red, the first red commit after the last green one, how many commits were never
 checked in between, the failing checks and who merged the pull request. It says
 "first red", never "broke it". Sections with nothing in them are left out.
+`--mine` needs your login (`now --setup --me <login>`). When a source could not
+be read, the view says so in place of a count: "open PRs not read this time"
+is not "none". A repo GitHub refuses to search (deleted, renamed, SSO) is named
+in the reading's `errors`, and only its own count is missing.
 
 **near** lists what other work touches the paths you are changing (by default
-the branch's diff against its base plus staged, unstaged and untracked files). A
-piece of work appears once, in the strongest section: yours, same files, same
-zone, registries, ports and promotions, idle, usually changed with these paths,
-declared and not matched, then the trunk when it is red. Nothing found prints
-"nothing found in N open PRs and M branches", never "nobody else is here".
-`--line` is one line to paste where a protocol asks for neighbours.
+the branch's diff against its base plus staged, unstaged and untracked files; a
+renamed file counts under both names, a named directory counts its files). A
+piece of work appears once, in the strongest section: yours (stacked with your
+branch, or a pull request you wrote), same files, same zone, registries, ports
+and promotions, idle, usually changed with these paths, declared and not
+matched, then the trunk when it is red. On a trunk branch nothing is "yours" by
+being based on it. Registries are the hot files among your paths that are also
+open in other work; hot files that only co-change stay in the co-change
+section. Nothing found prints "nothing found in N open PRs and M branches",
+never "nobody else is here". When the PR search or the branch read failed it
+says "open PRs not read this time" (JSON: `header.prs` or `header.branches` is
+null). `--repo` names another watched repo, answered from that repo's own known
+checkout, else near stops and names `now --setup --checkout R=<path>`.
+`--refresh` that does not finish says "not refreshed: the refresh did not
+finish, so this is the reading there was" (`--line` ends "(not refreshed)",
+JSON `refreshed: false`; `null` without `--refresh`). `--line` is one line to
+paste where a protocol asks for neighbours.
 
 **where** says which trunk holds a change: an ancestor, a `cherry-pick -x`
 marker, the same patch, or not found (and pending, when open work names it as a
-port). `--gap A B` lists what A has that B never got.
+port). A change whose own `cherry picked from` line names a commit on the trunk
+is `ported`; one with only some of its commits found is `partial`, with the
+missing shas. For a branch, the base is the nearest configured trunk within
+`max_ahead` commits; with none, the header says so and only the tip is judged.
+`--gap A B` lists what A has that B never got, comparing patches back to the
+oldest source commit less a day. "As of last fetch" is the trunk's own last
+fetch (the oldest, when several are judged).
 
 ## Hooks and MCP
 
@@ -160,8 +190,12 @@ updates the orgami block of the one that exists, leaving the rest of its
 description byte for byte. It needs a real commit ahead of the base: it never
 creates one (an empty commit breaks `cherry-pick A..B` ports), and before that it
 says to declare after your first commit. It writes to GitHub, so it asks unless
-`--yes`, refuses a trunk and a detached HEAD, and `--dry-run` pushes nothing. No
-hook and no MCP tool calls it.
+`--yes`, refuses a trunk and a detached HEAD, and `--dry-run` pushes nothing. The
+title is the first non-blank line of the intent. When a pull request is open,
+its own base is used and reported, whatever `--base` says. It never asks for a
+password, passphrase or host-key answer: load the key (`ssh-add`) or set a
+credential helper, or git's error comes straight back. No hook and no MCP tool
+calls it.
 
 **A Slack note.** Agents that already post a short note when they start work are
 read by the Slack reader, see [slack.md](slack.md). It is optional, read-only, and
@@ -170,7 +204,9 @@ orgami works the same without it.
 `orgami threads [--since 7d] [--dry-run]` turns your own finished Slack threads
 (done, or quiet for 24 hours) into note drafts. It runs only by hand, needs
 Slack and the `claude` CLI, redacts every message before the model sees it,
-drops a note that cites no message of the thread, builds permalinks in code, and
+takes your Slack id from the team file's `people` only, forgets threads read
+more than 90 days ago, marks a thread whose notes could not be written "write
+failed" and reads it again next run, drops a note that cites no message of the thread, builds permalinks in code, and
 always writes to `notes/draft` whatever `notes_autopublish` says. Each cited
 message is shown with its author and date.
 
@@ -184,7 +220,7 @@ The page `orgami web` writes holds the reading, PR titles and Slack text
 included, so it is for the machine it was drawn on, not for sharing by hand.
 `orgami doc` never includes the tab. `publish` never copies the local page: it
 renders its own copy, without the tab unless the config sets `now.publish` to
-true. There is no flag for that yet; set it by hand:
+true. There is no flag for that; set it by hand:
 
 ```bash
 c=~/.orgami/<company>/config.json   # $ORGAMI_HOME/<company> when it is set
@@ -192,8 +228,7 @@ jq '.now.publish = true' "$c" >"$c.tmp" && mv "$c.tmp" "$c"
 ```
 
 It is a per-machine setting, not a team key: a team file carrying `publish` is
-refused, and `orgami now --setup --from <file>` rebuilds `now` from the team keys
-and drops it, so set it again after a re-import.
+refused, and `orgami now --setup --from <file>` keeps it.
 
 ## Limits
 
@@ -202,9 +237,11 @@ Said in the output too, where a reader would otherwise assume completeness.
 - Unpushed work, local ports and two sessions on one machine are invisible.
 - Neighbours in other repositories, such as callers of an API you change, are not
   searched.
-- Caps: 1,000 pull requests per search, 100 files per PR (flagged "first 100 of
-  N"), 10 activity pages (flagged), `max_branches` compares (the rest counted),
-  300 files per compare.
+- Caps: 1,000 pull requests per search (flagged: "some open PRs are missing"),
+  100 files per PR (flagged "first 100 of N"), 10 activity pages (flagged),
+  `max_branches` compares (the rest counted), 300 files per compare.
+- Time: each source gets `--timeout` minus 15 s (at least 10, so 45 for the
+  default 60). Branches not compared when it runs out are counted and said.
 - Co-change is correlation, not dependency, over at most 90 days and 4,000
   commits; the span read is printed. It is built only by a refresh in a known
   checkout, never by `near`.
@@ -221,5 +258,5 @@ Said in the output too, where a reader would otherwise assume completeness.
 A refresh is a few dozen API calls, and a ten-minute reading is fresh enough for
 the question. Running on demand, or detached from a hook when stale, needs no
 service to install, supervise or leave running. A refresh holds a lock under the
-cache, is skipped when one started a minute ago, and a failed or timed-out run
-leaves the previous reading untouched.
+cache for its own `--timeout` plus 30 s; a second one waits for it, and a failed
+or timed-out run leaves the previous reading untouched.

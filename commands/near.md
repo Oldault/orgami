@@ -6,11 +6,12 @@ Run `orgami near $ARGUMENTS` and summarise what it prints for the user.
 
 With no arguments it checks the files changed on the current branch against the
 open pull requests and branches pushed recently. Report, in this order and
-leaving out any part that is empty: pull requests you are stacked on, other work
+leaving out any part that is empty: your own work, other work
 on the same files, registries (hot files) also open elsewhere, ports and
 promotions touching these files, and whether the base trunk is red.
 
-Give the reading's age. "Nothing found" means nothing in that reading: unpushed
+Give the reading's age. If it says "open PRs not read this time" or "not
+refreshed", say that too: the count is unknown, not zero. "Nothing found" means nothing in that reading: unpushed
 work and other repositories are not searched, so never say nobody else is
 working on it.
 
