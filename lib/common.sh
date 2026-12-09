@@ -423,9 +423,11 @@ run_with_timeout() {
   "$@" &
   pid=$!
   (
+    # The trap goes in before the sleep starts: a TERM arriving first would
+    # otherwise kill this subshell and orphan the sleep.
+    trap 'kill $(jobs -p) 2>/dev/null; exit 0' TERM
     sleep "$secs" &
     s=$!
-    trap 'kill "$s" 2>/dev/null; exit 0' TERM
     wait "$s" || exit 0
     echo fired >"$flag"
     kill "$pid" 2>/dev/null

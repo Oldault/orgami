@@ -369,7 +369,7 @@ check "timeout: no lock left" "$([[ -e $NOW/.lock ]] && echo held || echo free)"
 check "timeout: returned within the deadline" "$((($(date +%s) - start) < 6))" 1
 sleep 0.5
 check "timeout: no work dir left" "$(find "$NOW" -maxdepth 1 -name '.collect.*' | wc -l | tr -d ' ')" 0
-check "timeout: no stub still sleeping" "$(pgrep -f 'sleep 7' >/dev/null && echo yes || echo no)" no
+check "timeout: no stub still sleeping" "$(pgrep -f '^sleep 7$' >/dev/null && echo yes || echo no)" no
 
 # --- lock ------------------------------------------------------------------------------
 
