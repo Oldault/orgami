@@ -39,8 +39,11 @@ def _now_drop_nulls:
   if type == "object" then with_entries(select(.value != null) | .value |= _now_drop_nulls)
   else . end;
 
+# An empty trunk list is never meant: with no trunk every PR's base is a
+# feature branch, so everything would read as a stack and nothing as a peer.
 def now_cfg($c):
-  now_defaults * (if ($c | type) == "object" then $c | _now_drop_nulls else {} end);
+  now_defaults * (if ($c | type) == "object" then $c | _now_drop_nulls else {} end)
+  | if (.trunks | type) == "array" and (.trunks | length) > 0 then . else .trunks = now_defaults.trunks end;
 
 # --- time ----------------------------------------------------------------------
 
@@ -352,6 +355,17 @@ def now_view($cfg; $people; $workspaces; $now; $me; $filters):
                     | {id, repo, number, branch, base, author, author_name, age, url, ref: _now_ref($multi)}];
   ((if $f.repo != null then [$f.repo] else ($known + [($r.trunks // [])[].repo] | map(select(. != null)) | unique) end)) as $repos
   | ($r.generated_epoch // ($r.generated | now_epoch_of)) as $gen
+  # A source that failed this time was not read, which is not the same as
+  # finding nothing: its counts are null, never a firm 0, and it does not
+  # count towards where the reading came from.
+  | ($r.errors // []) as $errs
+  | ($r.sources.prs.ok == false or any($errs[]; .source == "prs")) as $prs_unread
+  | def br_unread($rp): any($errs[]; .source == "branches \($rp)");
+    def ci_unread($rp): any($errs[]; .source == "ci \($rp)");
+    (($r.sources.prs != null and ($prs_unread | not))
+     or $r.sources.branches.ok == true or $r.sources.ci.ok == true
+     or any($repos[]; (br_unread(.) | not) or (ci_unread(.) | not))
+        and ($r.sources.branches != null or $r.sources.ci != null)) as $github
   | (if $gen == null then null else ($now - $gen | if . < 0 then 0 else . end) end) as $agesec
   | {header: {company: $r.company, org: $r.org, generated: $r.generated, generated_epoch: $gen,
               age_seconds: $agesec, age: ($agesec | now_dur),
@@ -359,12 +373,14 @@ def now_view($cfg; $people; $workspaces; $now; $me; $filters):
               max_age_minutes: ($cfg.max_age_minutes // 10),
               idle_days: ($cfg.idle_days // 7),
               window: {since: $r.window.since, since_text: ($r.window.since | now_fmt_time), hours: $r.window.hours},
-              sources: [if $r.sources.prs != null or $r.sources.branches != null or $r.sources.ci != null then "GitHub" else empty end,
+              sources: [if $github then "GitHub" else empty end,
                         if $r.sources.slack.ok == true then "Slack" else empty end],
               repos: [$repos[] as $rp
                       | {repo: $rp,
-                         prs: ([$inrepo[] | select(.repo == $rp and .type == "pr")] | length),
-                         branches: ([$inrepo[] | select(.repo == $rp and .type == "branch")] | length)}],
+                         prs: (if $prs_unread then null
+                               else [$inrepo[] | select(.repo == $rp and .type == "pr")] | length end),
+                         branches: (if br_unread($rp) then null
+                                    else [$inrepo[] | select(.repo == $rp and .type == "branch")] | length end)}],
               filters: {repo: $f.repo, zone: $f.zone, mine: ($f.mine == true)},
               multi_repo: $multi},
      trunks: [($r.trunks // [])[] | select($f.repo == null or .repo == $f.repo)
@@ -444,10 +460,15 @@ def now_render_text:
   | ($v.header.multi_repo == true) as $multi
   | ($v.header.window.since_text) as $since
   | (if $since != null then "since \($since)" else "in the window" end) as $sincep
-  | ([$v.header.repos[] | .prs] | add // 0) as $nprs
-  | ([$v.header.repos[] | .branches] | add // 0) as $nbr
+  # null is a count that was not read; any null makes the total unknown.
+  | ([$v.header.repos[] | .prs] | if any(.[]; . == null) then null else add // 0 end) as $nprs
+  | ([$v.header.repos[] | .branches] | if any(.[]; . == null) then null else add // 0 end) as $nbr
   | [($v.header.repos[]
-      | "\(.repo): \(_now_plural(.prs; "open PR"; "open PRs")), \(_now_plural(.branches; "branch"; "branches")) pushed \($sincep) with no PR"),
+      | "\(.repo): "
+        + ([if .prs == null then "open PRs not read this time" else _now_plural(.prs; "open PR"; "open PRs") end,
+            if .branches == null then "branches not read this time"
+            else "\(_now_plural(.branches; "branch"; "branches")) pushed \($sincep) with no PR" end]
+           | join(", "))),
      ("reading "
       + (if $v.header.age_seconds == null then "of unknown age"
          elif $v.header.age_seconds < 60 then "under a minute old"
@@ -470,7 +491,12 @@ def now_render_text:
                       .author_name, .branch, (.age // "?"), _now_files_text, _now_item_notes($ids)]]
          | _now_columns)),
      (if ($v.groups | length) == 0 and ([$v.others[][]] | length) == 0 then
-        "nothing found in \(_now_plural($nprs; "open PR"; "open PRs")) and \(_now_plural($nbr; "branch"; "branches")) pushed \($sincep)"
+        ([if $nprs != null then _now_plural($nprs; "open PR"; "open PRs") else empty end,
+          if $nbr != null then "\(_now_plural($nbr; "branch"; "branches")) pushed \($sincep)" else empty end]
+         | if length == 0 then "nothing found: neither open PRs nor branches were read this time"
+           else "nothing found in " + join(" and ")
+                + (if $nprs == null then "; open PRs not read this time"
+                   elif $nbr == null then "; branches not read this time" else "" end) end)
         + ([if $v.header.filters.zone != null then "zone \($v.header.filters.zone)" else empty end,
             if $v.header.filters.mine then "mine" else empty end]
            | if length > 0 then " (filtered: \(join(", ")))" else "" end)

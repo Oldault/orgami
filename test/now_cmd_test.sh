@@ -225,7 +225,7 @@ check "setup: refused leaves the config" "$(cfg_of '.now.repos')" '["shop"]'
 
 run now --setup --checkout 'web=/tmp'
 check "setup: checkout of an unwatched repo refused" "$rc" 1
-has "setup: says so" "$err" "not in now.repos"
+has "setup: says so, and how to add it" "$err" "not a watched repository — add it with --repos web"
 run now --setup --checkout "shop=$tmp/nowhere"
 check "setup: checkout of a missing dir refused" "$rc" 1
 
@@ -249,6 +249,11 @@ bad "a bad repo name" '{"repos": ["shop; rm"]}' "'shop; rm' is not a GitHub repo
 bad "a bad alias" '{"aliases": {"old shop": "shop"}}' "'old shop' is not a GitHub repository name"
 bad "a wrong type" '{"window_hours": "48"}' "window_hours must be a whole number"
 bad "not an object" '["shop"]' "not a JSON object"
+bad "an empty trunk list" '{"trunks": []}' "trunks must be a list of at least one branch name"
+bad "a token variable that is not Slack's" '{"slack": {"channel": "C000TEST", "token_env": "GITHUB_TOKEN"}}' \
+  "slack.token_env must name a variable with SLACK in its name"
+bad "a token file that is not Slack's" '{"slack": {"channel": "C000TEST", "token_file": "~/.config/gh/hosts.yml"}}' \
+  "slack.token_file must name a file with slack in its name"
 check "--from: a refused file leaves the config" "$(cfg_of '.now')" "$before"
 
 run now --setup --from "$fx/team.json"
@@ -287,6 +292,28 @@ out=$(cd "$tmp/work" && ORGAMI_COMPANY=one orgami now --setup --me alice 2>"$tmp
 check "empty repos, one mapped: exit 0" "$rc" 0
 check "empty repos, one mapped: the map's repo is used" \
   "$(ORGAMI_COMPANY=one bash -c "ROOT=$ROOT; source lib/common.sh; source lib/now.sh; now_load; now_repos")" '["shop"]'
+rc=0
+out=$(cd "$tmp/work" && ORGAMI_COMPANY=one orgami now --setup --checkout "shop=$HOME/code/shop" 2>"$tmp/err") || rc=$?
+check "empty repos, one mapped: --checkout of the map's repo accepted" "$rc" 0
+check "empty repos, one mapped: the checkout stored" "$(cfg_of '.now.checkouts.shop' one)" "\"$HOME/code/shop\""
+check "empty repos, one mapped: repos still unset" "$(cfg_of '.now.repos' one)" null
+rc=0
+out=$(cd "$tmp/work" && ORGAMI_COMPANY=one orgami now --setup --checkout "web=$HOME/code/shop" 2>"$tmp/err") || rc=$?
+check "empty repos, one mapped: another repo's checkout refused" "$rc" 1
+
+# --mine with no login: refused, never an empty "nothing found".
+company solo acme
+mkdir -p "$ORGAMI_HOME/solo/map"
+echo '[{"name": "shop"}]' >"$ORGAMI_HOME/solo/map/repos.json"
+rc=0
+out=$(cd "$tmp/work" && GH_NO_USER=1 ORGAMI_COMPANY=solo orgami now --setup 2>"$tmp/err") || rc=$?
+check "no login: setup still exits 0" "$rc" 0
+check "no login: me unset" "$(cfg_of '.now.me' solo)" null
+rc=0
+out=$(cd "$tmp/work" && ORGAMI_COMPANY=solo orgami now --mine 2>"$tmp/err") || rc=$?
+check "--mine with no login: exit 1" "$rc" 1
+has "--mine with no login: names the setup flag" "$(cat "$tmp/err")" "--mine needs your GitHub login — run: orgami now --setup --me <login>"
+hasnt "--mine with no login: no nothing-found line" "$out" "nothing found"
 
 # --- picking the company -----------------------------------------------------------------
 
@@ -356,7 +383,8 @@ if [[ $(id -u) != 0 ]]; then
   check "failed join: exit 1" "$rc" 1
   has "failed join: says the previous reading stays" "$err" "the previous reading stays"
   check "failed join: the previous file is untouched" "$(cmp -s "$tmp/good.json" "$NOW/now.json" && echo same)" same
-  rm -rf "$NOW"/.collect.* "$NOW/.lock"
+  # The read-only dir also kept the deadline flag from being removed.
+  rm -rf "$NOW"/.collect.* "$NOW"/.deadline.* "$NOW/.lock"
 fi
 
 # The deadline: the collection is killed, the reading stays, the lock goes.
@@ -370,6 +398,25 @@ check "timeout: returned within the deadline" "$((($(date +%s) - start) < 6))" 1
 sleep 0.5
 check "timeout: no work dir left" "$(find "$NOW" -maxdepth 1 -name '.collect.*' | wc -l | tr -d ' ')" 0
 check "timeout: no stub still sleeping" "$(pgrep -f '^sleep 7$' >/dev/null && echo yes || echo no)" no
+
+# A refresh stopped by TERM ends its deadline's watchdog too: no sleep left
+# running to the deadline, no flag file, no lock. Odd durations, so a
+# sleep of another test running at the same time is never counted.
+GH_SLOW=13 bash -c 'cd "$1" && exec orgami now --refresh --timeout 29' _ "$tmp/work" >/dev/null 2>&1 &
+victim=$!
+for ((i = 0; i < 50; i++)); do
+  [[ -d $NOW/.lock ]] && pgrep -f '^sleep 13$' >/dev/null && break
+  sleep 0.1
+done
+kill -TERM "$victim" 2>/dev/null || true
+wait "$victim" 2>/dev/null || true
+sleep 0.5
+check "aborted refresh: no watchdog sleep left" "$(pgrep -f '^sleep 29$' >/dev/null && echo yes || echo no)" no
+check "aborted refresh: no collection left" "$(pgrep -f '^sleep 13$' >/dev/null && echo yes || echo no)" no
+check "aborted refresh: no deadline flag left" "$(find "$NOW" -maxdepth 1 -name '.deadline.*' | wc -l | tr -d ' ')" 0
+check "aborted refresh: no lock left" "$([[ -e $NOW/.lock ]] && echo held || echo free)" free
+check "aborted refresh: the previous file is untouched" "$(cmp -s "$tmp/good.json" "$NOW/now.json" && echo same)" same
+rm -rf "$NOW"/.collect.*
 
 # --- lock ------------------------------------------------------------------------------
 
@@ -387,6 +434,22 @@ echo $((ORGAMI_NOW_EPOCH - 200)) >"$NOW/.lock/started"
 run now --refresh --quiet
 check "lock over 120 s old: taken over" "$rc" 0
 check "lock over 120 s old: released after" "$([[ -e $NOW/.lock ]] && echo held || echo free)" free
+
+# A lock that records its deadline is held until then, however old: a refresh
+# under --timeout 300 is still working at 200 s.
+mkdir "$NOW/.lock"
+echo "$sleeper" >"$NOW/.lock/pid"
+echo $((ORGAMI_NOW_EPOCH - 200)) >"$NOW/.lock/started"
+echo $((ORGAMI_NOW_EPOCH + 130)) >"$NOW/.lock/until"
+run now --refresh --quiet
+check "lock with a deadline ahead: held past 120 s" "$rc" 1
+has "lock with a deadline ahead: says a refresh is running" "$err" "a refresh is already running"
+echo $((ORGAMI_NOW_EPOCH - 1)) >"$NOW/.lock/until"
+run now --refresh --quiet
+check "lock past its deadline: taken over" "$rc" 0
+
+check "lock written with its deadline" "$(ORGAMI_COMPANY=acme bash -c "ROOT=$ROOT; source lib/common.sh; source lib/now.sh; now_load; rm -rf \$NOW_DIR/.lock; _now_lock_take 300; cat \$NOW_DIR/.lock/until; rm -rf \$NOW_DIR/.lock")" $((ORGAMI_NOW_EPOCH + 330))
+rm -rf "$NOW/.lock"
 
 kill "$sleeper" 2>/dev/null || true
 wait "$sleeper" 2>/dev/null || true
@@ -488,8 +551,25 @@ co=$HOME/code/shop
   done
   git update-ref refs/remotes/origin/staging HEAD
 )
-run now --refresh --quiet
+# A log temp a killed refresh left behind is swept; a young one is not.
+: >"$NOW/.log.stale1"
+touch -t 202001010000 "$NOW/.log.stale1"
+: >"$NOW/.log.young1"
+# git, wrapped to record the TMPDIR each call sees: the commit log's scratch
+# files must land in the work dir the collection's traps remove, or a deadline
+# firing mid-log leaves a git log dump in the system temp dir.
+mkdir -p "$tmp/gitwrap"
+printf '#!/usr/bin/env bash\n[[ " $* " != *" log "* ]] || echo "${TMPDIR-}" >>"%s"\nexec %q "$@"\n' \
+  "$tmp/tmpdirs.log" "$(command -v git)" >"$tmp/gitwrap/git"
+chmod +x "$tmp/gitwrap/git"
+PATH="$tmp/gitwrap:$PATH" run now --refresh --quiet
 check "log: refresh exits 0" "$rc" 0
+check "log: git log ran during the refresh" "$([[ -s $tmp/tmpdirs.log ]] && echo yes)" yes
+check "log: every temp file goes in the work dir the traps remove" \
+  "$(grep -cv "^$NOW/\.collect\." "$tmp/tmpdirs.log" || true)" 0
+check "log: an old .log temp swept" "$([[ -e $NOW/.log.stale1 ]] && echo kept || echo gone)" gone
+check "log: a young .log temp kept" "$([[ -e $NOW/.log.young1 ]] && echo kept || echo gone)" kept
+rm -f "$NOW/.log.young1"
 check "log: the trunk log written" "$([[ -s $NOW/log-shop-staging.tsv ]] && echo yes)" yes
 check "log: its span in the reading" "$(jq -c '.sources.log.shop.staging.commits' "$NOW/now.json")" 3
 check "log: hot set in the reading" "$(jq -c '.hot.shop' "$NOW/now.json")" '[]'
@@ -517,6 +597,7 @@ TEST_ROOT=$tmp/root run now --setup --from "$tmp/team-slack.json"
 check "slack: setup exits 0" "$rc" 0
 check "slack: setup calls now_slack_check" "$(grep -c 'slack check' "$GH_LOG")" 1
 check "slack: block stored" "$(cfg_of '.now.slack.channel')" '"C000TEST"'
+has "slack: setup says which variable is sent to Slack" "$out" '$TEST_SLACK_TOKEN, sent to slack.com'
 
 rm -f "$NOW/people.json"
 TEST_ROOT=$tmp/root run now --refresh --quiet

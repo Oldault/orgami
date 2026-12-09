@@ -61,6 +61,8 @@ check "cfg: a null does not erase the default" "$(q '$cfg.idle_days')" "7"
 check "cfg merges kinds key by key" "$(q '[$cfg.kinds.promotion[0], $cfg.kinds.port[0]] | join(" ")')" "^release/ ^port/"
 check "cfg merges labels word by word" "$(q '[$cfg.labels.none, $cfg.labels.branch] | join(" ")')" "nothing branch"
 check "cfg of null is the defaults" "$(n 'now_cfg(null) == now_defaults')" "true"
+check "cfg: an empty trunk list falls back to the defaults" "$(n 'now_cfg({trunks: []}).trunks | join(",")')" "main,master,staging,develop,dev"
+check "cfg: so a PR to main is still a peer" "$(n 'now_cfg({trunks: []}) as $c | {branch: "feat/sav/x", base: "main"} | now_kind($c; $now)')" "peer"
 check "cfg keeps keys it does not know (slack, off)" "$(n 'now_cfg({off: true, slack: {channel: "C000TEST"}}) | [.off, .slack.channel] | join(" ")')" "true C000TEST"
 
 # --- age ---------------------------------------------------------------------------
@@ -260,6 +262,36 @@ hasnt "no declared section when nothing is unmatched" "$small" "declared"
 hasnt "no share count when nothing overlaps" "$small" "share files"
 has "a failed source is said" "$small" "not read this time: ci: HTTP 502"
 has "one branch, singular" "$(head -1 <<<"$small")" "1 open PR, 0 branches"
+
+# The PR search failed and the branches were read: the PR count is not a 0,
+# and the header does not claim the source that failed.
+jq '.trunks = [] | .declarations = [] | .work = [.work[] | select(.type == "branch")]
+    | .sources.prs = {ok: false, count: 0, query: null} | .sources.ci = {ok: false}
+    | .errors = [{source: "prs", message: "HTTP 403"}, {source: "ci shop", message: "HTTP 502"}]' \
+  "$fx/reading.json" >"$tmp/noprs.json"
+noprs_view=$(q 'now_view($cfg; $people; $ws; $now; "alice"; {})' "$tmp/noprs.json")
+check "PRs not read: the repo count is null, not 0" "$(jq -c '[.header.repos[] | .prs]' <<<"$noprs_view")" '[null]'
+check "PRs not read: branches still counted" "$(jq -c '[.header.repos[] | .branches]' <<<"$noprs_view")" '[2]'
+noprs=$(q 'now_view($cfg; $people; $ws; $now; "alice"; {}) | now_render_text' "$tmp/noprs.json")
+has "PRs not read: said on the repo line" "$(head -1 <<<"$noprs")" "shop: open PRs not read this time, 2 branches pushed since"
+hasnt "PRs not read: no firm 0" "$noprs" "0 open PRs"
+has "PRs not read: the branches were still read from GitHub" "$noprs" ", from GitHub."
+noprs_none=$(q 'now_view($cfg; $people; $ws; $now; "alice"; {zone: "nowhere"}) | now_render_text' "$tmp/noprs.json")
+has "PRs not read: nothing found says what was not read" "$noprs_none" \
+  "nothing found in 2 branches pushed since 7 Dec 12:00; open PRs not read this time (filtered: zone nowhere)"
+
+# Every GitHub source failed and only Slack was read: the header says Slack.
+jq '.trunks = [] | .work = [] | .sources.prs = {ok: false, count: 0, query: null}
+    | .sources.branches.ok = false | .sources.ci = {ok: false} | .sources.slack = {ok: true}
+    | .errors = [{source: "prs", message: "HTTP 403"}, {source: "branches shop", message: "HTTP 403"},
+                 {source: "ci shop", message: "HTTP 403"}]' "$fx/reading.json" >"$tmp/slackonly.json"
+slackonly=$(q 'now_view($cfg; $people; $ws; $now; "alice"; {})' "$tmp/slackonly.json")
+check "GitHub not read: not named as a source" "$(jq -c .header.sources <<<"$slackonly")" '["Slack"]'
+check "GitHub not read: both counts null" "$(jq -c '.header.repos[0] | [.prs, .branches]' <<<"$slackonly")" '[null,null]'
+slackonly_text=$(jq -r -L lib 'include "now"; now_render_text' <<<"$slackonly")
+has "GitHub not read: the repo line" "$slackonly_text" "shop: open PRs not read this time, branches not read this time"
+has "GitHub not read: nothing found says nothing was read" "$slackonly_text" \
+  "nothing found: neither open PRs nor branches were read this time"
 
 jq '.work = [] | .declarations = []' "$fx/reading.json" >"$tmp/empty.json"
 empty=$(q 'now_view($cfg; $people; $ws; $now; "alice"; {}) | now_render_text' "$tmp/empty.json")

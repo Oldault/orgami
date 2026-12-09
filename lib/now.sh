@@ -166,11 +166,15 @@ now_reading_age() {
 }
 
 # The lock is a directory, because mkdir either creates it or fails, on every
-# file system. It records the pid and the start; a dead pid or a start over 120 s
-# ago is a refresh that was killed, and its lock is taken over rather than
-# blocking every later refresh.
+# file system. It records the pid, the start and the time its deadline runs
+# out; a dead pid, or a live one past that time, is a refresh that was killed
+# or hung, and its lock is taken over rather than blocking every later refresh.
+# The time is the refresh's own --timeout plus a margin, not a fixed 120 s: a
+# first commit-log build under --timeout 300 is still working at 130 s, and a
+# second refresh beside it would write the same logs at once. A lock with no
+# such time (written before it was recorded) keeps the 120 s rule.
 _now_lock_live() {
-  local l=$NOW_DIR/.lock pid started
+  local l=$NOW_DIR/.lock pid started until
   [[ -d $l ]] || return 1
   pid=$(cat "$l/pid" 2>/dev/null || true)
   started=$(cat "$l/started" 2>/dev/null || true)
@@ -180,19 +184,28 @@ _now_lock_live() {
     return
   fi
   kill -0 "$pid" 2>/dev/null || return 1
+  until=$(cat "$l/until" 2>/dev/null || true)
+  if [[ $until =~ ^[0-9]+$ ]]; then
+    (($(now_epoch) < until))
+    return
+  fi
   (($(now_epoch) - started < 120))
 }
 
+# _now_lock_take <timeout> — the lock, held for at most <timeout> s plus 30.
 _now_lock_take() {
-  local l=$NOW_DIR/.lock
+  local l=$NOW_DIR/.lock secs=${1:-60} t
   if ! mkdir "$l" 2>/dev/null; then
     _now_lock_live && return 1
     log "taking over the lock of a refresh that did not finish"
     rm -rf "$l"
     mkdir "$l" 2>/dev/null || return 1
   fi
+  t=$(now_epoch)
+  # until goes first: a reader that finds pid and started finds it too.
+  echo $((t + secs + 30)) >"$l/until"
   echo $$ >"$l/pid"
-  now_epoch >"$l/started"
+  echo "$t" >"$l/started"
   NOW_LOCKED=1
 }
 
@@ -292,8 +305,8 @@ _now_team_file() {
        | if $k == "checkouts" or $k == "me" then "\($k) is set per machine, not in the team file — use --\(if $k == "me" then "me" else "checkout" end)"
          else "unknown key \($k | tojson) — allowed: \($keys | join(", "))" end),
       (if has("repos") and (.repos | strs | not) then "repos must be a list of repository names" else empty end),
-      (if has("trunks") and (.trunks | if strs then all(.[]; test("^[A-Za-z0-9._/-]+$") and (startswith("-") | not)) else false end | not)
-       then "trunks must be a list of branch names" else empty end),
+      (if has("trunks") and (.trunks | if strs and length > 0 then all(.[]; test("^[A-Za-z0-9._/-]+$") and (startswith("-") | not)) else false end | not)
+       then "trunks must be a list of at least one branch name" else empty end),
       ((["window_hours", "max_age_minutes", "max_branches", "max_ahead", "idle_days"][]) as $k
        | select(has($k) and (.[$k] | count | not)) | "\($k) must be a whole number of at least 1"),
       (if has("zones") and (.zones | type == "array" and all(.[]; type == "object" and (.name | type) == "string" and (.paths | strs)) | not)
@@ -321,7 +334,16 @@ _now_team_file() {
          (if .slack | type != "object" then "slack must be an object"
           else (.slack | keys[] | select(. as $k | any("channel", "token_file", "token_env", "days", "done_reaction", "labels"; . == $k) | not)
                 | if test("token") then "slack.\(.): a token never goes in the team file — name it with token_file or token_env"
-                  else "unknown key slack.\(.) — allowed: channel, token_file, token_env, days, done_reaction, labels" end)
+                  else "unknown key slack.\(.) — allowed: channel, token_file, token_env, days, done_reaction, labels" end),
+               # The importing machine sends whatever these name to slack.com as
+               # a bearer token, so they must name a Slack token and nothing
+               # else: a team file naming GITHUB_TOKEN would ship that secret.
+               (.slack | select(has("token_env")) | .token_env
+                | select(type != "string" or (test("^[A-Za-z_][A-Za-z0-9_]*$") and test("slack"; "i") | not))
+                | "slack.token_env must name a variable with SLACK in its name, e.g. ACME_SLACK_TOKEN"),
+               (.slack | select(has("token_file")) | .token_file
+                | select(type != "string" or (split("/") | last | test("slack"; "i") | not))
+                | "slack.token_file must name a file with slack in its name, e.g. ~/.config/acme/slack-token")
           end)
        else empty end)
     end' <<<"$team") || die "could not check $f — is jq 1.6 or newer installed?"
@@ -425,10 +447,14 @@ _now_setup() {
     [[ $kv == ?*=?* ]] || die "--checkout wants repo=path, e.g. --checkout shop=~/code/shop"
     co_repo=${kv%%=*}
     path=${kv#*=}
-    canon=$(jq -r --arg r "$co_repo" '($r | ascii_downcase) as $l
+    # The same names now_canonical_repo accepts: with no now.repos, the one
+    # repo of the map is the watched one, and its checkout is what builds the
+    # commit log and the hot set.
+    canon=$(jq -r --arg r "$co_repo" --argjson map "$(_now_map_names "$DIR")" '($r | ascii_downcase) as $l
       | first(((.repos // [])[] | select(ascii_downcase == $l)),
-              ((.aliases // {}) | to_entries[] | select((.key | ascii_downcase) == $l) | .value)) // empty' <<<"$new")
-    [[ -n $canon ]] || die "--checkout names '$co_repo', which is not in now.repos — add it with --repos"
+              ((.aliases // {}) | to_entries[] | select((.key | ascii_downcase) == $l) | .value),
+              (if (.repos // []) == [] and ($map | length) == 1 then $map[] | select(ascii_downcase == $l) else empty end)) // empty' <<<"$new")
+    [[ -n $canon ]] || die "--checkout names '$co_repo', which is not a watched repository — add it with --repos $co_repo"
     t=$(_now_expand_home "$path")
     [[ -d $t ]] || die "--checkout $co_repo: no directory at $t"
     # A path under the home stays written with ~, so the config reads the same
@@ -469,6 +495,8 @@ _now_setup() {
     (.checkouts | to_entries[] | row("checkout"; "\(.key) → \(.value)")),
     (.aliases | to_entries[] | row("alias"; "\(.key) → \(.value)")),
     (if .slack.channel != null then row("slack"; .slack.channel) else empty end),
+    (if .slack.token_env != null then row("token"; "$\(.slack.token_env), sent to slack.com") else empty end),
+    (if .slack.token_file != null then row("token"; "\(.slack.token_file), sent to slack.com") else empty end),
     "",
     "next: orgami now --refresh",
     "for Codex: codex mcp add orgami -- orgami mcp"' <<<"$NOW_CFG"
@@ -517,16 +545,18 @@ _now_refresh() {
     now_refresh_background
     return 0
   fi
-  _now_lock_take ||
+  _now_lock_take "$timeout" ||
     die "a refresh is already running for $COMPANY — this one is not needed; orgami now prints the reading when it lands"
   trap '_now_lock_release' EXIT
   trap '_now_refresh_abort' INT TERM
   _now_stamp
   mark=$(mktemp "$NOW_DIR/.mark.XXXXXX")
   rm -f "$mark"
+  _NOW_MARK=$mark
   export ORGAMI_COMPANY=$COMPANY NOW_WRITTEN_MARK=$mark
   _now_deadline "$timeout" "$ORGAMI_BIN" now --collect >/dev/null || rc=$?
   unset NOW_WRITTEN_MARK
+  _NOW_MARK=""
   _now_lock_release
   trap - EXIT INT TERM
   if ((rc == 124)); then
@@ -564,36 +594,48 @@ _now_tree() {
 # killing the collection's group would leave those calls running for up to
 # their own 30 or 60 s. Here the deadline walks the tree while it is still
 # whole and ends every process in it. Status 124 when the deadline fired.
+#
+# The watchdog's pid and flag are globals so that _now_refresh_abort can end
+# them too: left running, the watchdog would wake at the deadline, leave its
+# flag behind and kill whatever process had since been given the old pid.
 _now_deadline() {
-  local secs=$1 pid wd flag st=0
+  local secs=$1 pid st=0
   shift
-  flag=$(mktemp "$NOW_DIR/.deadline.XXXXXX")
+  _NOW_FLAG=$(mktemp "$NOW_DIR/.deadline.XXXXXX")
   "$@" &
   pid=$!
   _NOW_CHILD=$pid
   (
+    # The trap goes in before the sleep starts: a TERM arriving first would
+    # otherwise kill this subshell and orphan the sleep.
+    trap 'kill $(jobs -p) 2>/dev/null; exit 0' TERM
     sleep "$secs" &
-    s=$!
-    trap 'kill "$s" 2>/dev/null; exit 0' TERM
-    wait "$s" || exit 0
-    echo fired >"$flag"
+    wait $! || exit 0
+    echo fired >"$_NOW_FLAG"
     _now_tree "$pid" | xargs kill 2>/dev/null
   ) >/dev/null 2>&1 &
-  wd=$!
+  _NOW_WD=$!
   wait "$pid" || st=$?
-  kill "$wd" 2>/dev/null || true
-  wait "$wd" 2>/dev/null || true
-  [[ ! -s $flag ]] || st=124
-  rm -f "$flag"
-  _NOW_CHILD=""
+  kill "$_NOW_WD" 2>/dev/null || true
+  wait "$_NOW_WD" 2>/dev/null || true
+  [[ ! -s $_NOW_FLAG ]] || st=124
+  rm -f "$_NOW_FLAG"
+  _NOW_CHILD="" _NOW_WD="" _NOW_FLAG=""
   return "$st"
 }
 
 # _now_refresh_abort — Ctrl-C or a kill during a foreground refresh. The
 # collection runs as a background job, which a non-interactive shell starts
-# with SIGINT ignored, so it is ended here, with everything under it.
+# with SIGINT ignored, so it is ended here, with everything under it, and so
+# are the deadline's watchdog and the files only this run would remove.
 _now_refresh_abort() {
   [[ -z ${_NOW_CHILD-} ]] || _now_tree "$_NOW_CHILD" | xargs kill 2>/dev/null || true
+  if [[ -n ${_NOW_WD-} ]]; then
+    kill "$_NOW_WD" 2>/dev/null || true
+    wait "$_NOW_WD" 2>/dev/null || true
+  fi
+  [[ -z ${_NOW_FLAG-} ]] || rm -f "$_NOW_FLAG"
+  [[ -z ${_NOW_MARK-} ]] || rm -f "$_NOW_MARK"
   _now_lock_release
   exit 130
 }
@@ -779,6 +821,10 @@ _now_collect() {
   _NOW_WORK=$(mktemp -d "$NOW_DIR/.collect.XXXXXX")
   trap 'rm -rf "$_NOW_WORK"' EXIT
   trap 'rm -rf "$_NOW_WORK"; exit 143' INT TERM
+  # Every bare mktemp below (the commit log's git log dump among them) lands
+  # in the directory the traps remove, so a deadline that kills this run
+  # mid-log leaves nothing in the system temp dir.
+  export TMPDIR=$_NOW_WORK
   _NOW_SRC_NAMES=()
   _NOW_SRC_PIDS=()
   _NOW_SRC_OK=()
@@ -847,6 +893,9 @@ _now_collect() {
   # The commit logs come after the reading is in place: a first build on a
   # large repository is the slow part, and running out of time there must not
   # cost the reading. Only local git, as last fetched; nothing here fetches.
+  # A run killed mid-write leaves its .log.* temp beside the logs; one older
+  # than ten minutes belongs to no refresh still running (the lock is held).
+  find "$NOW_DIR" -maxdepth 1 -name '.log.*' -type f -mmin +10 -exec rm -f {} + 2>/dev/null || true
   while IFS= read -r r; do
     co=$(now_checkout "$r") || continue
     if ! git -C "$co" rev-parse --git-dir >/dev/null 2>&1; then
@@ -935,6 +984,11 @@ cmd_now() {
       if [[ -n $repo ]]; then
         repo=$(now_canonical_repo "$repo") ||
           die "--repo: no watched or mapped repository called '$repo' — orgami now --setup --repos adds one"
+      fi
+      # Without a login nothing can be told apart as mine, and an empty list
+      # would read as "you have no work in flight".
+      if [[ $mine == true && -z $(jq -r '.me // empty | strings' <<<"$NOW_CFG") ]]; then
+        die "--mine needs your GitHub login — run: orgami now --setup --me <login>"
       fi
       filters=$(jq -nc --arg r "$repo" --arg z "$zone" --argjson m "$mine" \
         '{repo: (if $r == "" then null else $r end), zone: (if $z == "" then null else $z end), mine: $m}')
