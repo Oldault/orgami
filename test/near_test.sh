@@ -477,7 +477,7 @@ small=$(jq -n '
                   author: "bob", updated: "2026-12-09T11:00:00Z", files: $f, files_total: ($f | length)};
   {version: 1, org: "acme", generated_epoch: 1796817500, window: {since: "2026-12-07T12:00:00Z"},
    sources: {prs: {ok: true}}, trunks: [], hot: {},
-   work: [range(1; 6) as $n | w($n; ["src/app/a.ts"])] + [range(6; 9) as $n | w($n; ["src/app/x\($n).ts"])]}')
+   work: ([range(1; 6) as $n | w($n; ["src/app/a.ts"])] + [range(6; 9) as $n | w($n; ["src/app/x\($n).ts"])])}')
 echo "$small" >"$tmp/small.json"
 jqnear() {
   jq -n -r -L lib --slurpfile reading "$tmp/small.json" --argjson facts "$1" --argjson cfg '{"trunks": ["main"]}' \

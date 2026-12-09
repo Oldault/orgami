@@ -334,4 +334,122 @@ check "--gap with one trunk: exit 1" "$rc" 1
 run_in "$co" --gap staging main --since soon
 check "--gap --since junk: exit 1" "$rc" 1
 
+# --- the age of the trunks judged, not of the last fetch of anything ----------------------
+
+# The last fetch named only main; origin/staging last moved three days ago.
+run_in "$co" 12 --on main
+has "fetch age: main fetched" "$(cat "$GIT_LOG")" "+refs/heads/main:refs/remotes/origin/main"
+st=$(g rev-parse refs/remotes/origin/staging)
+g update-ref -d refs/remotes/origin/staging
+GIT_COMMITTER_DATE="@$((ORGAMI_NOW_EPOCH - 3 * 86400)) +0000" g update-ref refs/remotes/origin/staging "$st"
+run_in "$co" 12 --on staging --no-fetch --json
+check "fetch age: staging's own" "$(jq -r .fetch.age <<<"$out")" $((3 * 86400))
+run_in "$co" 12 --on staging,main --no-fetch --json
+check "fetch age: the oldest of the trunks judged" "$(jq -r .fetch.age <<<"$out")" $((3 * 86400))
+
+# --- dev: a history of its own, ports both ways, a partial port ----------------------------
+
+# dev shares no history with main. Two hotfixes were made on dev in early
+# November; in December one is ported to main without a marker, the other with
+# -x. A cherry-pick keeps the author date: only the committer date is set.
+g checkout -q --orphan dev
+g rm -rqf .
+commit_file bob 2026-10-30T10:00:00Z dev.txt "dev" "start dev"
+commit_file bob 2026-11-05T10:00:00Z hot/one.ts "one" "hotfix one"
+H1=$(g rev-parse HEAD)
+commit_file bob 2026-11-06T10:00:00Z hot/two.ts "two" "hotfix two"
+H2=$(g rev-parse HEAD)
+# PR 14: two commits merged with a merge commit; only the first goes to main.
+g checkout -q -b feat/e dev
+commit_file carol 2026-12-08T08:00:00Z api/e1.ts "e1" "add e1"
+E1=$(g rev-parse HEAD)
+commit_file carol 2026-12-08T08:30:00Z api/e2.ts "e2" "add e2"
+E2=$(g rev-parse HEAD)
+g checkout -q dev
+as carol 2026-12-08T09:00:00Z g merge -q --no-ff feat/e -m "Merge pull request #14 from acme/feat/e"
+M14=$(g rev-parse HEAD)
+# PR 15: the second commit removes a file the first added, so the PR's net
+# files are f/a.ts alone; the first commit is ported whole, without a marker.
+g checkout -q -b feat/f dev
+mkdir -p "$co/f"
+printf 'a\n' >"$co/f/a.ts"
+printf 'b\n' >"$co/f/b.ts"
+g add f
+as dave 2026-12-08T09:30:00Z g commit -q -m "add f"
+F1=$(g rev-parse HEAD)
+g rm -q f/b.ts
+as dave 2026-12-08T09:40:00Z g commit -q -m "drop b"
+F2=$(g rev-parse HEAD)
+g checkout -q dev
+as dave 2026-12-08T09:50:00Z g merge -q --no-ff feat/f -m "Merge pull request #15 from acme/feat/f"
+M15=$(g rev-parse HEAD)
+# A feature branch of dev with one commit of its own.
+g checkout -q -b feat/x dev
+commit_file erin 2026-12-08T10:00:00Z api/x.ts "x" "add x"
+X1=$(g rev-parse HEAD)
+g checkout -q main
+GIT_COMMITTER_DATE=2026-12-09T08:00:00Z g cherry-pick "$H1" >/dev/null
+H1P=$(g rev-parse HEAD)
+GIT_COMMITTER_DATE=2026-12-09T08:10:00Z g cherry-pick -x "$H2" >/dev/null
+H2P=$(g rev-parse HEAD)
+GIT_COMMITTER_DATE=2026-12-09T08:20:00Z g cherry-pick -x "$E1" >/dev/null
+E1P=$(g rev-parse HEAD)
+GIT_COMMITTER_DATE=2026-12-09T08:30:00Z g cherry-pick "$F1" >/dev/null
+F1P=$(g rev-parse HEAD)
+g push -q origin main dev feat/x
+
+jq -n --arg m "$M14" --arg e1 "$E1" --arg e2 "$E2" '
+  {number: 14, title: "e", url: "https://github.com/acme/shop/pull/14", state: "MERGED",
+   mergedAt: "2026-12-08T09:00:00Z", mergeCommit: {oid: $m}, baseRefName: "dev", createdAt: "2026-12-08T07:00:00Z",
+   commits: [{oid: $e1}, {oid: $e2}], files: [{path: "api/e1.ts"}, {path: "api/e2.ts"}]}' >"$PRS/14.json"
+jq -n --arg m "$M15" --arg f1 "$F1" --arg f2 "$F2" '
+  {number: 15, title: "f", url: "https://github.com/acme/shop/pull/15", state: "MERGED",
+   mergedAt: "2026-12-08T09:50:00Z", mergeCommit: {oid: $m}, baseRefName: "dev", createdAt: "2026-12-08T09:00:00Z",
+   commits: [{oid: $f1}, {oid: $f2}], files: [{path: "f/a.ts"}]}' >"$PRS/15.json"
+jq -n '{number: 16, title: "g", url: "https://github.com/acme/shop/pull/16", state: "OPEN", mergedAt: null,
+        mergeCommit: null, baseRefName: "dev", createdAt: "2026-12-09T09:00:00Z",
+        commits: [{oid: "0123456789abcdef0123456789abcdef01234567"}], files: [{path: "g.ts"}]}' >"$PRS/16.json"
+
+# A dev branch asked about main alone: its base is still dev, so dev's own
+# history (a hotfix ported to main with -x) is not taken for its work.
+run_in "$co" feat/x --on main --no-fetch
+has "branch, --on without its base: base found among all trunks" "$out" "branch feat/x at ${X1:0:7}, 1 commit beyond origin/dev"
+has "branch, --on without its base: not on main" "$out" "  main  not found"
+hasnt "branch, --on without its base: dev's history is not its work" "$out" "${H2:0:7}"
+jq '.now.max_ahead = 0' "$ORGAMI_HOME/acme/config.json" >"$tmp/c" && cp "$ORGAMI_HOME/acme/config.json" "$tmp/c.bak" &&
+  mv "$tmp/c" "$ORGAMI_HOME/acme/config.json"
+run_in "$co" feat/x --on main --no-fetch
+has "branch, no trunk within max_ahead: base unknown, said" "$out" "branch feat/x at ${X1:0:7}, base unknown (no trunk within 0 commits), so only its tip is compared"
+mv "$tmp/c.bak" "$ORGAMI_HOME/acme/config.json"
+
+# A back-port made with -x: the port names a commit already on dev.
+run_in "$co" "${H2P:0:10}" --on dev --no-fetch
+has "back-port: ported by its own marker" "$out" \
+  "  dev  ported       ${H2P:0:7} was cherry-picked from ${H2:0:7}, an ancestor of origin/dev"
+
+# Only one of PR 14's two commits is on main.
+run_in "$co" 14 --on main,dev --no-fetch
+has "partial: one of two commits" "$out" \
+  "  main  partial      1 of 2 commits: ${E1P:0:7} carries \"cherry picked from commit ${E1:0:7}\"; not found: ${E2:0:7}"
+has "partial: dev holds the merge" "$out" "  dev   on it"
+run_in "$co" 14 --on main --no-fetch --json
+check "partial --json: counts and the missing sha" "$(jq -c '.trunks[0] | [.status, .matched, .of, .missing]' <<<"$out")" \
+  "[\"partial\",1,2,[\"$E2\"]]"
+
+# PR 15's first commit touches f/b.ts, outside the PR's net files.
+run_in "$co" 15 --on main --no-fetch
+has "paths from the commits: the port matches by patch" "$out" "${F1P:0:7} has the same patch as ${F1:0:7}"
+
+# An open PR whose commits were never fetched: the patch search did not run.
+run_in "$co" 16 --on main --no-fetch
+has "not fetched: says the patch was not checked, and how to fetch it" "$out" \
+  "  main  not found    no ancestor or marker since 8 Dec; same patch not checked: 1 commit is not in this checkout — git fetch origin pull/16/head"
+
+# --gap: main's port of a dev hotfix from before the window is not missing.
+run_in "$co" --gap main dev --no-fetch --json
+check "--gap, an original older than the window: not missing" \
+  "$(jq -c --arg h "$H1P" '[.missing[].sha | select(. == $h)]' <<<"$out")" '[]'
+check "--gap, an original older than the window: counted as same patch" \
+  "$(jq -r '.dropped.same_patch >= 1' <<<"$out")" true
+
 exit $fail
