@@ -149,16 +149,16 @@ Work in flight
                                         turn it on for this organization; checks Slack when
                                         the team file names a channel
   orgami now --off                      turn it off again
-  orgami near [<path>…] [--base B] [--staged] [--json] [--brief | --line]
-                                        open PRs and fresh branches touching these paths
-  orgami where <PR|sha|branch> [--on t,…] [--no-fetch] [--json]
+  orgami near [<path>…] [--repo R] [--base B] [--staged] [--refresh [--timeout S]]
+      [--json] [--brief | --line]       open PRs and fresh branches touching these paths
+  orgami where <PR|sha|branch> [--repo R] [--on t,…] [--no-fetch] [--json]
                                         which trunks a change has reached
-  orgami where --gap <from> <to> [--since 30d]
+  orgami where --gap <from> <to> [--repo R] [--since 30d] [--no-fetch] [--json]
                                         what is on one trunk and not yet on the other
-  orgami declare "<intent>" [--zone p…] [--base B] [--yes] [--dry-run]
+  orgami declare "<intent>" [--zone p…] [--base B] [--yes] [--dry-run] [--json]
                                         open or update a draft PR as this session's
                                         declaration — pushes, asks first
-  orgami threads [--since 7d] [--dry-run]
+  orgami threads [--since 7d] [--dry-run] [--json]
                                         turn your closed Slack threads into held note drafts
 
 More than one organization

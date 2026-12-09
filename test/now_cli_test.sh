@@ -39,6 +39,18 @@ done
 # a command are in its own --help.
 [[ $(./bin/orgami now --help) == *"--timeout S"* ]] || fail "now --help lost its refresh flags"
 [[ $(./bin/orgami where --help) == *"--since 30d"* ]] || fail "where --help lost --gap"
+# Every flag a command's own refusals tell the user to pass is in its --help:
+# where says "pass --repo", and --refresh is the one way to a new reading.
+near_help=$(./bin/orgami near --help)
+for f in --repo --refresh "--timeout S" --staged --brief; do
+  [[ $near_help == *"$f"* ]] || fail "near --help lacks $f: $near_help"
+done
+[[ $(./bin/orgami where --help | grep -c -- '--repo R') == 2 ]] || fail "where --help lacks --repo on both forms"
+[[ $(./bin/orgami where --help) == *"--gap <from> <to> [--repo R] [--since 30d] [--no-fetch] [--json]"* ]] ||
+  fail "where --gap --help lacks its flags"
+for c in declare threads; do
+  [[ $(./bin/orgami "$c" --help) == *"--json"* ]] || fail "$c --help lacks --json"
+done
 
 # now without .now says what to run
 if err=$(./bin/orgami now 2>&1 >/dev/null </dev/null); then fail "now without setup exited 0"; fi
