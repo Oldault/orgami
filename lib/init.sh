@@ -116,6 +116,7 @@ cmd_init() {
   [[ -f $dir/config.json ]] && die "'$company' already exists at $dir"
   mkdir -p "$dir"/{cache/prs,cache/repos,cache/src,reports,map}
 
+  # $incl, not $include: jq 1.6 reads $include as its module keyword.
   jq -n \
     --arg company "$company" \
     --arg org "$org" \
@@ -124,11 +125,11 @@ cmd_init() {
     --argjson daily "$daily" \
     --arg daily_at "$daily_at" \
     --argjson exclude "$exclude_json" \
-    --argjson include "$include_json" \
+    --argjson incl "$include_json" \
     --arg model "${model:-claude-sonnet-5}" \
     '{company: $company, org: $org, docs_repo: $docs_repo, docs_path: $docs_path,
       daily: $daily, daily_at: $daily_at,
-      exclude: $exclude, include: $include, report_model: $model}' \
+      exclude: $exclude, include: $incl, report_model: $model}' \
     >"$dir/config.json.tmp"
   mv "$dir/config.json.tmp" "$dir/config.json"
 
