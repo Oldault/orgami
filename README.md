@@ -487,6 +487,17 @@ snippet in each client's own shape: `context_servers` for zed, `servers` with
 command when the plugin already serves it. See
 **[docs/agents.md](docs/agents.md)**.
 
+## Work in flight
+
+`orgami now`, `near` and `where` say who has which work open right now, what
+touches the paths you are changing, and which trunk holds a change. They read
+GitHub and your checkout, write nothing to either, and are off until `orgami now
+--setup`. A Slack channel where agents post what they start is an optional extra
+reader, and works without it; `orgami declare` opens a draft pull request as that
+note, `orgami threads` drafts notes from your finished threads, and `orgami web`
+draws the reading as a Now tab. A session hears about overlap at start and before
+a commit, push or edit. See **[docs/now.md](docs/now.md)**.
+
 ## Auto-update
 
 On by default. Two copies end up on a machine — the clone that owns the CLI, and the clone
@@ -617,6 +628,8 @@ that is the most useful report there is.
 - [What is running](docs/live.md) — `orgami live`, the providers, and why it is kept apart
 - [What is paid for](docs/advise.md) — `orgami advise`, and saying no to a proposal once
 - [What the DNS says](docs/dns.md) — `orgami dns`, and the vendors code can never see
+- [Work in flight](docs/now.md) — `now`, `near`, `where`, declarations and the Now tab
+- [Declarations from Slack](docs/slack.md) — the optional reader, and what it refuses to infer
 - [Other agents](docs/agents.md) — Cursor, MCP clients, `AGENTS.md`
 - [Team notes](docs/notes.md) — screening, review, pruning, `orgami join`
 - [Playbooks](docs/playbooks.md) — recording an instance, and the procedure it writes

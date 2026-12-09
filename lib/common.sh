@@ -407,3 +407,111 @@ orgami_brand_head() {
 orgami_brand_image() {
   printf '<img class="orgami-logo" width="32" height="32" alt="orgami" src="data:image/png;base64,%s">\n' "$(base64 <"$(dirname "${BASH_SOURCE[0]}")/../assets/logo-64.png" | tr -d '\r\n')"
 }
+
+# run_with_timeout <seconds> <command> [args...] — an external command with its
+# output passed through; its status, or 124 when the deadline killed it. macOS
+# has no timeout(1), so without one a watchdog does the killing, and is itself
+# killed the moment the command ends so no sleep outlives the call.
+run_with_timeout() {
+  local secs=$1 pid wd status flag
+  shift
+  if command -v timeout >/dev/null 2>&1; then
+    timeout "$secs" "$@"
+    return $?
+  fi
+  flag=$(mktemp)
+  "$@" &
+  pid=$!
+  (
+    # The trap goes in before the sleep starts: a TERM arriving first would
+    # otherwise kill this subshell and orphan the sleep.
+    trap 'kill $(jobs -p) 2>/dev/null; exit 0' TERM
+    sleep "$secs" &
+    s=$!
+    wait "$s" || exit 0
+    echo fired >"$flag"
+    kill "$pid" 2>/dev/null
+  ) >/dev/null 2>&1 &
+  wd=$!
+  status=0
+  wait "$pid" 2>/dev/null || status=$?
+  kill "$wd" 2>/dev/null || true
+  wait "$wd" 2>/dev/null || true
+  if [[ -s $flag ]]; then status=124; fi
+  rm -f "$flag"
+  return "$status"
+}
+
+# now_epoch — the clock, overridable so tests can fix it.
+now_epoch() {
+  if [[ ${ORGAMI_NOW_EPOCH-} =~ ^[0-9]+$ ]]; then
+    echo "$ORGAMI_NOW_EPOCH"
+  else
+    date +%s
+  fi
+}
+
+# git_fetch_age <dir> — seconds since that repository last fetched, from the
+# mtime of FETCH_HEAD in the common git dir (a linked worktree keeps none of
+# its own). Prints nothing when it never fetched.
+git_fetch_age() {
+  local dir=$1 common fh
+  common=$(git -C "$dir" rev-parse --git-common-dir 2>/dev/null) || return 0
+  [[ $common == /* ]] || common="$dir/$common"
+  fh="$common/FETCH_HEAD"
+  [[ -e $fh ]] || return 0
+  echo $(($(now_epoch) - $(file_mtime "$fh")))
+}
+
+# near_fetch_age <dir> <trunk> — seconds since origin/<trunk> was last brought
+# in: FETCH_HEAD's time when the last fetch named that branch, else the time
+# the remote ref last moved, else FETCH_HEAD's time. FETCH_HEAD alone dates the
+# last fetch of anything, which may not have touched this trunk at all.
+near_fetch_age() {
+  local dir=$1 t=$2 common fh rl line
+  local -a f=()
+  common=$(git -C "$dir" rev-parse --git-common-dir 2>/dev/null) || return 0
+  [[ $common == /* ]] || common="$dir/$common"
+  fh=$common/FETCH_HEAD
+  if [[ -f $fh ]] && grep -qF -- $'\t'"branch '$t' of " "$fh"; then
+    echo $(($(now_epoch) - $(file_mtime "$fh")))
+    return 0
+  fi
+  # The reflog file is read, not `git log -g`: the hook runs no git log. Its
+  # last line is "<old> <new> <who> <epoch> <tz>\t<message>".
+  rl=$common/logs/refs/remotes/origin/$t
+  if [[ -f $rl ]]; then
+    line=$(tail -n 1 "$rl")
+    read -r -a f <<<"${line%%$'\t'*}"
+    if ((${#f[@]} >= 2)) && [[ ${f[${#f[@]}-2]} =~ ^[0-9]+$ ]]; then
+      echo $(($(now_epoch) - ${f[${#f[@]}-2]}))
+      return 0
+    fi
+  fi
+  git_fetch_age "$dir"
+}
+
+# json_test <filter> [file] — jq -e that also fails on no input at all. jq 1.6
+# exits 0 on an empty file, so an empty answer from a failed call would pass
+# a plain `jq -e` guard; `input` with -n fails on nothing in every version.
+json_test() { jq -en "input | $1" "${@:2}" >/dev/null 2>&1 || return 1; }
+
+# now_budget_start, then now_budget_secs <cap> — a source's own time budget
+# within the refresh: NOW_SOURCE_BUDGET seconds of wall clock (default 45,
+# under the refresh's 60), so a slow source stops and reports what it has
+# instead of running into the deadline that throws away every other source.
+# now_budget_secs prints the deadline for the next call: <cap>, or less when
+# less is left, 0 when it is spent; <cap> itself when no budget was started.
+# SECONDS, not now_epoch: the clock tests fix must not freeze the budget.
+now_budget_start() {
+  local b=${NOW_SOURCE_BUDGET:-45}
+  [[ $b =~ ^[0-9]+$ ]] || b=45
+  _NOW_BUDGET_END=$((SECONDS + b))
+}
+now_budget_secs() {
+  local cap=$1 left
+  [[ -n ${_NOW_BUDGET_END-} ]] || { echo "$cap"; return 0; }
+  left=$((_NOW_BUDGET_END - SECONDS))
+  ((left > 0)) || left=0
+  echo $((left < cap ? left : cap))
+}

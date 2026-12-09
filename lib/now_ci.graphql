@@ -1,0 +1,35 @@
+query($owner: String!, $name: String!, $q: String!) {
+  repository(owner: $owner, name: $name) {
+    defaultBranchRef { name }
+    ref(qualifiedName: $q) {
+      target {
+        ... on Commit {
+          history(first: 60) {
+            nodes {
+              oid
+              abbreviatedOid
+              messageHeadline
+              committedDate
+              url
+              parents(first: 1) { nodes { oid } }
+              statusCheckRollup {
+                state
+                contexts(first: 30) {
+                  totalCount
+                  nodes {
+                    __typename
+                    ... on CheckRun { name status conclusion }
+                    ... on StatusContext { context state }
+                  }
+                }
+              }
+              associatedPullRequests(first: 1) {
+                nodes { number url author { login } mergedBy { login } }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

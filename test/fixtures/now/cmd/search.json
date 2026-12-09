@@ -1,0 +1,17 @@
+{"data": {"search": {"issueCount": 3, "pageInfo": {"hasNextPage": false, "endCursor": null}, "nodes": [
+  {"number": 101, "title": "RBAC for after-sales", "url": "https://github.com/acme/shop/pull/101", "isDraft": true,
+   "createdAt": "2026-12-08T09:00:00Z", "updatedAt": "2026-12-09T10:00:00Z", "author": {"login": "carol"},
+   "repository": {"name": "shop"}, "headRefName": "feat/sav/rbac", "baseRefName": "staging", "changedFiles": 2,
+   "bodyText": "Adds roles.", "files": {"nodes": [{"path": "api/sav/routes.ts"}, {"path": "api/sav/rbac.ts"}]},
+   "commits": {"nodes": [{"commit": {"oid": "1010000000000000000000000000000000000000", "statusCheckRollup": {"state": "SUCCESS"}}}]}},
+  {"number": 102, "title": "Export fix", "url": "https://github.com/acme/shop/pull/102", "isDraft": false,
+   "createdAt": "2026-12-09T08:00:00Z", "updatedAt": "2026-12-09T11:20:00Z", "author": {"login": "bob"},
+   "repository": {"name": "shop"}, "headRefName": "fix/sav/export", "baseRefName": "staging", "changedFiles": 2,
+   "bodyText": "Fixes the export.", "files": {"nodes": [{"path": "api/sav/routes.ts"}, {"path": "api/sav/export.ts"}]},
+   "commits": {"nodes": [{"commit": {"oid": "1020000000000000000000000000000000000000", "statusCheckRollup": null}}]}},
+  {"number": 103, "title": "Store lot 3", "url": "https://github.com/acme/shop/pull/103", "isDraft": false,
+   "createdAt": "2026-12-09T07:00:00Z", "updatedAt": "2026-12-09T11:00:00Z", "author": {"login": "alice"},
+   "repository": {"name": "shop"}, "headRefName": "feat/store/lot3", "baseRefName": "staging", "changedFiles": 1,
+   "bodyText": "", "files": {"nodes": [{"path": "web/store/lot3.tsx"}]},
+   "commits": {"nodes": [{"commit": {"oid": "1030000000000000000000000000000000000000", "statusCheckRollup": {"state": "PENDING"}}}]}}
+]}}}

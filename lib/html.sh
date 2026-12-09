@@ -60,9 +60,10 @@ html_render() {
   local payload
   payload=$(html_payload)
 
-  # `</script>` inside the data would end the block early. Escaping the slash
-  # keeps the JSON identical to a parser and inert to the HTML tokenizer.
-  payload=${payload//<\//<\\/}
+  # `</script>`, or `<!--<script>`, inside the data would end the block early or
+  # swallow it. `\u003c` is the same string to a JSON parser and nothing to the
+  # HTML tokenizer, as in lib/web.sh.
+  payload=${payload//</\\u003c}
 
   {
     cat <<'HTMLHEAD'

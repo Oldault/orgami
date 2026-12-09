@@ -1,0 +1,167 @@
+{
+ "data": {
+  "repository": {
+   "defaultBranchRef": {
+    "name": "main"
+   },
+   "ref": {
+    "target": {
+     "history": {
+      "nodes": [
+       {
+        "oid": "7032000000000000000000000000000000000000",
+        "abbreviatedOid": "7032000",
+        "messageHeadline": "commit p2",
+        "committedDate": "2026-12-09T12:00:00Z",
+        "url": "https://github.com/acme/shop/commit/7032000000000000000000000000000000000000",
+        "parents": {
+         "nodes": [
+          {
+           "oid": "7031000000000000000000000000000000000000"
+          }
+         ]
+        },
+        "statusCheckRollup": {
+         "state": "FAILURE",
+         "contexts": {
+          "totalCount": 2,
+          "nodes": [
+           {
+            "__typename": "CheckRun",
+            "name": "build",
+            "status": "COMPLETED",
+            "conclusion": "CANCELLED"
+           },
+           {
+            "__typename": "CheckRun",
+            "name": "test-api",
+            "status": "COMPLETED",
+            "conclusion": "CANCELLED"
+           }
+          ]
+         }
+        },
+        "associatedPullRequests": {
+         "nodes": [
+          {
+           "number": 52,
+           "url": "https://github.com/acme/shop/pull/52",
+           "author": {
+            "login": "alice"
+           },
+           "mergedBy": {
+            "login": "bob"
+           }
+          }
+         ]
+        }
+       },
+       {
+        "oid": "7031000000000000000000000000000000000000",
+        "abbreviatedOid": "7031000",
+        "messageHeadline": "commit p1",
+        "committedDate": "2026-12-09T11:00:00Z",
+        "url": "https://github.com/acme/shop/commit/7031000000000000000000000000000000000000",
+        "parents": {
+         "nodes": [
+          {
+           "oid": "7030000000000000000000000000000000000000"
+          }
+         ]
+        },
+        "statusCheckRollup": {
+         "state": "FAILURE",
+         "contexts": {
+          "totalCount": 2,
+          "nodes": [
+           {
+            "__typename": "CheckRun",
+            "name": "build",
+            "status": "COMPLETED",
+            "conclusion": "SUCCESS"
+           },
+           {
+            "__typename": "CheckRun",
+            "name": "test-api",
+            "status": "COMPLETED",
+            "conclusion": "CANCELLED"
+           }
+          ]
+         }
+        },
+        "associatedPullRequests": {
+         "nodes": [
+          {
+           "number": 51,
+           "url": "https://github.com/acme/shop/pull/51",
+           "author": {
+            "login": "alice"
+           },
+           "mergedBy": {
+            "login": "bob"
+           }
+          }
+         ]
+        }
+       },
+       {
+        "oid": "7030000000000000000000000000000000000000",
+        "abbreviatedOid": "7030000",
+        "messageHeadline": "commit p0",
+        "committedDate": "2026-12-09T10:00:00Z",
+        "url": "https://github.com/acme/shop/commit/7030000000000000000000000000000000000000",
+        "parents": {
+         "nodes": [
+          {
+           "oid": "707a000000000000000000000000000000000000"
+          }
+         ]
+        },
+        "statusCheckRollup": {
+         "state": "SUCCESS",
+         "contexts": {
+          "totalCount": 3,
+          "nodes": [
+           {
+            "__typename": "CheckRun",
+            "name": "build",
+            "status": "COMPLETED",
+            "conclusion": "SUCCESS"
+           },
+           {
+            "__typename": "CheckRun",
+            "name": "test-api",
+            "status": "COMPLETED",
+            "conclusion": "SUCCESS"
+           },
+           {
+            "__typename": "CheckRun",
+            "name": "deploy-staging",
+            "status": "COMPLETED",
+            "conclusion": "SKIPPED"
+           }
+          ]
+         }
+        },
+        "associatedPullRequests": {
+         "nodes": [
+          {
+           "number": 50,
+           "url": "https://github.com/acme/shop/pull/50",
+           "author": {
+            "login": "alice"
+           },
+           "mergedBy": {
+            "login": "carol"
+           }
+          }
+         ]
+        }
+       }
+      ]
+     }
+    }
+   }
+  }
+ }
+}

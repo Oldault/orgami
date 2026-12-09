@@ -1,0 +1,41 @@
+/* Now: the trunk strip, the work tables by zone, overlaps marked. Scoped to
+   the view; the palette is the shell's. */
+[data-view="now"] .lede { margin: 0 0 12px; max-width: 80ch; }
+[data-view="now"] .small { font-size: 12px; }
+[data-view="now"] ul.plain { margin: 0 0 10px; padding-left: 18px; }
+[data-view="now"] ul.limits { font-size: 12px; margin-top: -4px; }
+[data-view="now"] ul.counts { list-style: none; padding-left: 0; }
+[data-view="now"] .panel.warn { border-color: color-mix(in srgb, var(--warn) 50%, var(--line)); margin: 0 0 12px; }
+[data-view="now"] h4 .faint { font-weight: 400; font-size: 12px; }
+
+/* --- trunks: one card each, the state as a dot and a word ---------------- */
+[data-view="now"] .trunks { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 10px; }
+[data-view="now"] .trunk {
+  --state: var(--faint);
+  background: var(--panel); border: 1px solid var(--line); border-left: 3px solid var(--state);
+  border-radius: 9px; padding: 8px 12px; min-width: 0;
+}
+[data-view="now"] .trunk.green { --state: var(--ok); }
+[data-view="now"] .trunk.red { --state: var(--bad); }
+[data-view="now"] .trunk.red.deploy { --state: var(--warn); }
+[data-view="now"] .trunk.running { --state: var(--accent); }
+[data-view="now"] .trunk .head { display: flex; align-items: center; gap: 6px; }
+[data-view="now"] .trunk .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--state); flex: none; }
+[data-view="now"] .trunk.unknown .dot { background: transparent; border: 1px dashed var(--state); }
+[data-view="now"] .trunk .tag.state { color: var(--state); border-color: color-mix(in srgb, var(--state) 40%, var(--line)); }
+[data-view="now"] .trunk .detail { font-size: 12px; color: var(--muted); margin-top: 4px; word-break: break-word; }
+
+/* --- work by zone -------------------------------------------------------- */
+[data-view="now"] table.work td.notes { min-width: 280px; }
+[data-view="now"] table.work td.notes > div + div { margin-top: 3px; }
+[data-view="now"] table.work tr.overlap td:first-child { box-shadow: inset 3px 0 0 var(--warn); padding-left: 8px; }
+[data-view="now"] table.work tr.overlap { background: color-mix(in srgb, var(--warn) 6%, transparent); }
+[data-view="now"] .same { color: var(--ink); }
+[data-view="now"] .tag.warn { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 40%, var(--line)); }
+[data-view="now"] ul.overlaps { font-size: 12px; color: var(--muted); margin-top: 6px; }
+
+/* --- people's words: quoted, attributed, never a fact -------------------- */
+[data-view="now"] .quoted { color: var(--ink); }
+[data-view="now"] .quoted q { font-style: italic; }
+[data-view="now"] .quoted .faint, [data-view="now"] .quoted a { font-size: 12px; }
+[data-view="now"] .quoted .tag { margin-left: 2px; }

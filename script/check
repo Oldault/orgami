@@ -394,6 +394,7 @@ WEB_VIEWS=(
   50-live
   60-activity
   70-memory
+  80-now
 )
 
 # The ids test/web_render_test.sh asserts on, read off `.views.<id>` and
@@ -416,7 +417,9 @@ views() {
     diff <(echo "$want") <(echo "$here") | sed -n 's/^< /  listed, not on disk: lib\/web\//p; s/^> /  on disk, not listed: lib\/web\//p' >&2 || true
     bad=1
   fi
-  tested=$(tested_views <test/web_render_test.sh)
+  # The Now tab is drawn from a reading and not from the map, so its own test
+  # file asserts on it; the shared render test has no `now` view to name.
+  tested=$(cat test/web_render_test.sh test/web_now_test.sh 2>/dev/null | tested_views)
   for stem in "${WEB_VIEWS[@]}"; do
     id=${stem#[0-9][0-9]-}
     [[ $id == shell ]] && continue
@@ -657,6 +660,113 @@ jq_compat() {
   ./test/jq_compat_test.sh </dev/null
 }
 
+# The present-tense commands read GitHub and local git and write one dated cache
+# file, so each is pinned in a test of its own. Every one is network-free: a gh
+# stub on PATH, scratch repositories with a local bare origin, a fixed clock
+# (ORGAMI_NOW_EPOCH) and a temp HOME, ORGAMI_HOME and XDG_STATE_HOME.
+
+# run_with_timeout, now_epoch, the age of a fetch, and pull_search's optional
+# query file and page size — the helpers every present-tense path leans on.
+now_helpers() {
+  ./test/now_helpers_test.sh </dev/null >/dev/null
+  echo "now-helpers: timeouts kill and say 124, the clock is injectable, pull_search defaults unchanged"
+}
+
+# The collectors of `orgami now --refresh`: open pull requests, and branches
+# pushed in the window with no pull request. gh serves fixtures.
+now_collect() {
+  ./test/now_collect_test.sh </dev/null >/dev/null
+  echo "now-collect: PRs normalised and redacted, branches dropped by reason, caps said, a failure returns 1"
+}
+
+# A trunk's state is read from the first-parent line of its CI history, so a
+# branch commit's cancelled run is not a red trunk.
+now_ci() {
+  ./test/now_ci_test.sh </dev/null >/dev/null
+  echo "now-ci: first-parent walk, superseded is not red, first red after last green, deploy red, flips"
+}
+
+# Co-change is correlation over a bounded commit log; the log is only ever
+# written by the refresh. Scratch repository, fixed dates.
+cochange() {
+  ./test/cochange_test.sh </dev/null >/dev/null
+  echo "cochange: log built, appended and rebuilt after a reset, bounds and thresholds held, span stated"
+}
+
+# lib/now.jq decides what every view says, and none of it is stored in the
+# reading, so a wrong rule is wrong everywhere. One synthetic reading.
+now_join() {
+  ./test/now_join_test.sh </dev/null >/dev/null
+  echo "now-join: kinds in order, own work excluded, zones, hot files, declaration joins, empty sections omitted"
+}
+
+# `orgami now`: setup is the only writer of .now, and a refresh must never lose
+# a good reading. Stub gh and a logging stub for the detached refresh.
+now_cmd() {
+  ./test/now_cmd_test.sh </dev/null >/dev/null
+  echo "now-cmd: bad team files refused, one failing source named, the old reading survives, lock and backoff held"
+}
+
+# `orgami near` against a scratch checkout and a hand-written reading naming
+# every kind of neighbour.
+near() {
+  ./test/near_test.sh </dev/null >/dev/null
+  echo "near: every section, own branch excluded, quoted text apart, --hook silent and offline"
+}
+
+# `orgami where`: which trunk holds a change, by ancestry, marker, same patch.
+where() {
+  ./test/where_test.sh </dev/null >/dev/null
+  echo "where: merge, marker, same patch and not found told apart, --gap lists only what was never ported"
+}
+
+# The dispatcher routes the present-tense commands and names the next step in
+# the refusals a user meets first.
+now_cli() {
+  ./test/now_cli_test.sh </dev/null >/dev/null
+  echo "now-cli: now, near, where, declare and threads reached, help lists them, refusals say what to run"
+}
+
+# hooks/near-hook.sh reminds before a commit, push, PR or edit and never
+# decides anything: context only, never a permission, silent on any error.
+hook_near() {
+  ./test/hook_near_test.sh </dev/null >/dev/null
+  echo "hook-near: compound commands split like the shell, context never a decision, repeats suppressed"
+}
+
+# The Slack reader is optional: it reads one channel and writes nothing to it.
+# Absent, the build says so and skips; present, it runs. curl is a stub.
+slack_check() {
+  if [[ ! -f test/slack_test.sh ]]; then
+    echo "slack: not in this build — skipped"
+    return 0
+  fi
+  ./test/slack_test.sh </dev/null >/dev/null
+  echo "slack: declarations decoded, joins strict, token on stdin only, 120 s floor, 429 not retried"
+}
+
+# `orgami declare` writes to GitHub, so it refuses before it pushes and never
+# makes a commit. A scratch repo with a bare origin and a gh stub.
+declare_check() {
+  ./test/declare_test.sh </dev/null >/dev/null
+  echo "declare: refuses trunk and empty branches, --dry-run runs nothing, only the orgami block is replaced"
+}
+
+# `orgami threads` sends Slack text to a model, so what is pinned is what it
+# must do first: read only your own declarations, redact, cite, hold the draft.
+threads_check() {
+  ./test/threads_test.sh </dev/null >/dev/null
+  echo "threads: own finished threads only, redacted before the model, uncited notes dropped, drafts held"
+}
+
+# The Now tab quotes people and expires in minutes, so it is there only when
+# `orgami web` asked, never in `orgami doc`'s page, and in `publish` only under
+# now.publish. A synthetic reading under a temp ORGAMI_HOME.
+web_now() {
+  ./test/web_now_test.sh </dev/null >/dev/null
+  echo "web-now: only when asked, never in the committed page, words stay data, same bytes twice"
+}
+
 # The check registry. One line per check: the flag that runs it on its own, and
 # the function behind it. Bare `script/check` walks this list in order, so a new
 # check is one self-contained line here plus its function above — nothing else
@@ -731,6 +841,20 @@ CHECKS=(
   --uninstall:uninstall
   --mcp:mcp
   --jq-compat:jq_compat
+  --now-helpers:now_helpers
+  --now-collect:now_collect
+  --now-ci:now_ci
+  --cochange:cochange
+  --now-join:now_join
+  --now-cmd:now_cmd
+  --near:near
+  --where:where
+  --now-cli:now_cli
+  --hook-near:hook_near
+  --slack:slack_check
+  --declare:declare_check
+  --threads:threads_check
+  --web-now:web_now
 )
 
 # Generated from the registry, four flags to a line, so the usage block cannot

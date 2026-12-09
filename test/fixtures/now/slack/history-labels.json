@@ -1,0 +1,13 @@
+{
+  "ok": true,
+  "has_more": false,
+  "messages": [
+    {"type": "message", "user": "U000A", "ts": "1796816000.000100",
+     "text": ":rocket: SHOP-7 On behalf of <@U000A>\nhead : `feat/labels/custom`\narea: `lib/a/`, minus `lib/b/`; `lib/c/` skip `lib/d/`\ngoal: try the custom words\nvia: claude-code\nsigned by the tool"},
+    {"type": "message", "user": "U000B", "ts": "1796815000.000100",
+     "reactions": [{"name": "shipit::skin-tone-2", "users": ["U000B"], "count": 1}],
+     "text": "on behalf of Bob · ref `fix/done` · area `web/`"},
+    {"type": "message", "user": "U000B", "ts": "1796814000.000100",
+     "text": "agent of Bob\nbranch: `feat/english/words`\nzone: `api/`"}
+  ]
+}

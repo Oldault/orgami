@@ -1,0 +1,10 @@
+{
+ "data": {
+  "repository": {
+   "defaultBranchRef": {
+    "name": "trunk"
+   },
+   "ref": null
+  }
+ }
+}

@@ -8,7 +8,7 @@
 # would mean `users/` and `user:` in every file that names the org, not a flag.
 gh_refuse_personal() {
   local type
-  type=$(gh api "users/$ORG" --jq .type 2>/dev/null || true)
+  type=$(run_with_timeout 15 gh api "users/$ORG" --jq .type </dev/null 2>/dev/null || true)
   [[ $type == User ]] || return 0
   die "orgami maps GitHub organizations — $ORG is a personal account. Point $COMPANY at an organization instead: orgami init $COMPANY --org <github-org>"
 }
@@ -16,17 +16,27 @@ gh_refuse_personal() {
 # One page of a search, or a death that says why there is none. gh exits
 # non-zero on a GraphQL error, and a response without `.data.search` would
 # otherwise be read as a week with nothing in it.
+# The query file and page size are optional: a caller with its own query
+# declares $first and passes both; with neither, the argv is the one pull_week
+# has always sent.
+# A hung search would hold whatever waits on it, the refresh lock included, so
+# each page gets 30 s, or what is left of a source budget (now_budget_secs).
 pull_page() {
-  local q=$1 after=${2-} out err why
-  local args=(-F query="@$ROOT/lib/prs.graphql" -f q="$q")
+  local q=$1 after=${2-} qfile=${3:-$ROOT/lib/prs.graphql} size=${4-} out err why secs st=0
+  local args=(-F query="@$qfile" -f q="$q")
   [[ -z $after ]] || args+=(-f after="$after")
+  [[ -z $size ]] || args+=(-F first="$size")
+  secs=$(now_budget_secs 30)
+  ((secs > 0)) || die "GitHub search for '$q' not started: no time left in this run"
   err=$(mktemp)
-  out=$(gh api graphql "${args[@]}" 2>"$err") || {
+  out=$(run_with_timeout "$secs" gh api graphql "${args[@]}" </dev/null 2>"$err") || st=$?
+  if ((st != 0)); then
     why=$(head -1 "$err")
     rm -f "$err"
+    ((st != 124)) || die "GitHub search for '$q' had no answer within $secs s — try again later"
     gh_refuse_personal
     die "GitHub search failed for '$q': $why — check: gh auth status"
-  }
+  fi
   rm -f "$err"
   jq -e '.data.search | type == "object"' <<<"$out" >/dev/null 2>&1 ||
     die "GitHub search returned no results for '$q' — check: gh auth status"
@@ -35,19 +45,26 @@ pull_page() {
 
 # One search query, every page of it, as a JSON array of pull requests on stdout.
 # `orgami daily` runs the same query shape over a single day.
+# GitHub answers at most 1000 results to a search, so the page cap follows the
+# page size (prs.graphql asks for 50). With a fourth argument, the file gets
+# {issue_count, read}: a caller that must say when the reading was cut needs
+# both, and the log line alone is lost to anything that captures stderr.
 pull_search() {
-  local q=$1 after="null" page=0 nodes tmp all
+  local q=$1 qfile=${2-} size=${3-} meta=${4-} after="null" page=0 nodes tmp all total=0 per cap
+  per=${size:-50}
+  cap=$(((1000 + per - 1) / per))
   all=$(mktemp)
   echo '[]' >"$all"
 
   while :; do
     if [[ $after == "null" ]]; then
-      nodes=$(pull_page "$q") || { rm -f "$all"; return 1; }
+      nodes=$(pull_page "$q" "" "$qfile" "$size") || { rm -f "$all"; return 1; }
     else
-      nodes=$(pull_page "$q" "$after") || { rm -f "$all"; return 1; }
+      nodes=$(pull_page "$q" "$after" "$qfile" "$size") || { rm -f "$all"; return 1; }
     fi
 
     page=$((page + 1))
+    total=$(jq -r '.data.search.issueCount // 0' <<<"$nodes")
     tmp=$(mktemp)
     jq --slurpfile new <(jq '[.data.search.nodes[] | select(.number != null)]' <<<"$nodes") \
       '. + $new[0]' "$all" >"$tmp"
@@ -55,9 +72,12 @@ pull_search() {
 
     [[ $(jq -r '.data.search.pageInfo.hasNextPage' <<<"$nodes") == "true" ]] || break
     after=$(jq -r '.data.search.pageInfo.endCursor' <<<"$nodes")
-    [[ $page -lt 20 ]] || { log "stopping at 1000 results (GitHub search cap) — narrow the range"; break; }
+    [[ $page -lt $cap ]] || { log "stopping at $(jq length "$all") of $total results (GitHub search cap) — narrow the range"; break; }
   done
 
+  if [[ -n $meta ]]; then
+    jq -c --argjson total "$total" '{issue_count: $total, read: length}' "$all" >"$meta"
+  fi
   cat "$all"
   rm -f "$all"
 }

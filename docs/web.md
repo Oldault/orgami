@@ -16,10 +16,12 @@ rendered artefact like `graph.html`, just wider — it opens from a `file://`
 URL, works inside a private docs repo, and works on a plane.
 
 `orgami doc` renders it beside `graph.html`, so `orgami weekly` produces it
-without a step of its own, and `orgami publish` copies it beside
-`ARCHITECTURE.md`. The page inlines the live reading, so the published copy
-follows the rule `live.json` already follows: unless `live_publish` is true it
-is rendered without `map/live.json`, and its Live view then says `orgami live`
+without a step of its own, and `orgami publish` renders it beside
+`ARCHITECTURE.md`. The published page is rendered again for the occasion, never
+copied from `map/orgami.html`, which also holds the Now reading (PR titles,
+Slack text) and stays on the machine. The page inlines the live reading, so the
+published copy follows the rule `live.json` already follows: unless
+`live_publish` is true it is rendered without `map/live.json`, and its Live view then says `orgami live`
 has not been run. The figures people typed with `orgami cost` follow the same
 rule under `publish_costs`: unless it is true, `map/costs.json` stays on the
 machine and the published page says no figure has been typed. The menu
@@ -83,7 +85,7 @@ bead rather than quietly bending it.
 10. **Budget.** Under 2 MB on the fixture, under about 6 MB on a forty-repo
     org. `depth.json` is never inlined whole — only per-repo totals.
 11. **Plain and dry.** The voice of AGENTS.md. Headings are the file names
-    people already know: Map, Repos, Vendors, Live, Activity, Memory.
+    people already know: Map, Repos, Vendors, Live, Activity, Memory, Now.
 
 ## The views
 
@@ -96,6 +98,7 @@ bead rather than quietly bending it.
 | live | deployed vs configured: per provider, per repo, state, urls, age; "configured but not seen" and "seen but not configured"; DNS records by kind | live, dns, graph deploys-to edges |
 | activity | the weeks as small multiples from `stats.jq`, the daily digests from `daily.jq`, coupling as a repo × repo matrix labelled correlation-not-dependency | weeks, days, reports, daily, coupling |
 | memory | notes by tag and repo (newest first, author, age, superseded chain), decisions per week, playbooks with instance counts and the evidence beneath, runbooks | notes, decisions, playbooks, runbooks, pages |
+| now | work in flight: open pull requests, branches, trunk CI and declarations, as of the reading's age. Drawn only by `orgami web`, or by publish when `now.publish` is true; otherwise off. See [now.md](now.md) | cache/now/now.json |
 
 Each view is its own set of files. The shell renders a sensible page with no
 view at all: the org name, how old the map is, an empty nav.

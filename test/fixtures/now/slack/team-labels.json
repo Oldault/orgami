@@ -1,0 +1,19 @@
+{
+  "repos": ["shop"],
+  "people": [{"name": "Alice", "login": "alice", "slack": "U000A"}],
+  "slack": {
+    "channel": "C000TEST",
+    "token_env": "TEST_SLACK_TOKEN",
+    "done_reaction": "shipit",
+    "labels": {
+      "agent": "on behalf of",
+      "branch": ["ref", "head"],
+      "zone": "area",
+      "intent": "goal",
+      "neighbours": "near",
+      "from": "via",
+      "negations": ["minus", "skip"],
+      "signature": "signed by"
+    }
+  }
+}

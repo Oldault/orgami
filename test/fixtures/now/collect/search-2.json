@@ -1,0 +1,111 @@
+{
+  "data": {
+    "search": {
+      "issueCount": 4,
+      "pageInfo": {
+        "hasNextPage": false,
+        "endCursor": "c2"
+      },
+      "nodes": [
+        {
+          "number": 102,
+          "title": "Rotate key sk-ant-abcdefghijklmnopqrstuvwxyz",
+          "url": "https://github.com/acme/shop/pull/102",
+          "isDraft": true,
+          "createdAt": "2026-12-07T09:00:00Z",
+          "updatedAt": "2026-12-08T10:00:00Z",
+          "author": null,
+          "repository": {
+            "name": "shop"
+          },
+          "headRefName": "fix/keys",
+          "baseRefName": "main",
+          "changedFiles": 1,
+          "bodyText": "",
+          "files": {
+            "nodes": [
+              {
+                "path": "config/keys.ts"
+              }
+            ]
+          },
+          "commits": {
+            "nodes": [
+              {
+                "commit": {
+                  "oid": "bbb222",
+                  "statusCheckRollup": {
+                    "state": "FAILURE"
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "number": 103,
+          "title": "Elsewhere",
+          "url": "https://github.com/acme/other/pull/103",
+          "isDraft": false,
+          "createdAt": "2026-12-08T09:00:00Z",
+          "updatedAt": "2026-12-09T09:00:00Z",
+          "author": {
+            "login": "bob"
+          },
+          "repository": {
+            "name": "other"
+          },
+          "headRefName": "feat/x",
+          "baseRefName": "main",
+          "changedFiles": 1,
+          "bodyText": "",
+          "files": {
+            "nodes": [
+              {
+                "path": "x.ts"
+              }
+            ]
+          },
+          "commits": {
+            "nodes": []
+          }
+        },
+        {
+          "number": 104,
+          "title": "Bump the lock file",
+          "url": "https://github.com/acme/shop/pull/104",
+          "isDraft": false,
+          "createdAt": "2026-12-09T08:00:00Z",
+          "updatedAt": "2026-12-09T11:00:00Z",
+          "author": {
+            "login": "carol"
+          },
+          "repository": {
+            "name": "Shop"
+          },
+          "headRefName": "chore/lock",
+          "baseRefName": "staging",
+          "changedFiles": 1,
+          "bodyText": "Closes #104.",
+          "files": {
+            "nodes": [
+              {
+                "path": "package-lock.json"
+              }
+            ]
+          },
+          "commits": {
+            "nodes": [
+              {
+                "commit": {
+                  "oid": "ccc333",
+                  "statusCheckRollup": null
+                }
+              }
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,13 @@
+{"version": 1, "org": "acme",
+ "work": [
+  {"id": "branch:shop:feat/sav/export", "type": "branch", "repo": "shop", "branch": "feat/sav/export", "base": "staging",
+   "author": "alice", "files": ["api/app/sav/export.ts"], "slack_links": [], "refs": []},
+  {"id": "pr:shop#102", "type": "pr", "repo": "shop", "number": 102, "branch": "feat/sav/export-2", "base": "staging",
+   "author": "alice", "files": ["api/app/sav/csv.ts"], "slack_links": [], "refs": []},
+  {"id": "branch:shop:fix/sav/csv", "type": "branch", "repo": "shop", "branch": "fix/sav/csv", "base": "staging",
+   "author": "bob", "files": ["web/src/csv.ts"], "slack_links": [], "refs": []},
+  {"id": "pr:shop#103", "type": "pr", "repo": "shop", "number": 103, "branch": "feat/unrelated", "base": "staging",
+   "author": "carol", "files": ["web/x.ts"],
+   "slack_links": ["https://acme.slack.com/archives/C000TEST/p1796700000000300"], "refs": []}
+ ],
+ "declarations": []}

@@ -1,0 +1,16 @@
+{
+  "company": "acme",
+  "org": "acme",
+  "now": {
+    "repos": ["shop"],
+    "trunks": ["staging", "main", "dev"],
+    "aliases": {"shop-old": "shop"},
+    "people": [
+      {"name": "Alice", "login": "alice"},
+      {"name": "Bob", "login": "bob"},
+      {"name": "Carol", "login": "carol"}
+    ],
+    "labels": {"none": "NONE", "branch": "BR", "registries": "REG", "reading": "READ"},
+    "me": "alice"
+  }
+}

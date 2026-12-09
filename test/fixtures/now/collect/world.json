@@ -1,0 +1,210 @@
+{
+  "trunks": [
+    "staging",
+    "main"
+  ],
+  "branches": {
+    "feat/a b#c": {
+      "prs": [],
+      "cmp": {
+        "staging": [
+          1,
+          0
+        ],
+        "main": [
+          4,
+          9
+        ]
+      },
+      "files": [
+        "web/a b.ts"
+      ],
+      "merge_base": "m1"
+    },
+    "feat/sav/csv": {
+      "prs": [
+        {
+          "number": 7,
+          "state": "MERGED",
+          "headRefName": "staging",
+          "baseRefName": "feat/sav/csv"
+        }
+      ],
+      "cmp": {
+        "staging": [
+          2,
+          3
+        ],
+        "main": [
+          5,
+          10
+        ]
+      },
+      "files": [
+        "api/sav/csv.ts",
+        "api/sav/index.ts"
+      ],
+      "merge_base": "m2"
+    },
+    "feat/open": {
+      "prs": [
+        {
+          "number": 201,
+          "state": "OPEN",
+          "headRefName": "feat/open",
+          "baseRefName": "staging"
+        },
+        {
+          "number": 190,
+          "state": "CLOSED",
+          "headRefName": "feat/open",
+          "baseRefName": "staging"
+        }
+      ],
+      "cmp": {
+        "staging": [
+          1,
+          0
+        ],
+        "main": [
+          3,
+          2
+        ]
+      }
+    },
+    "feat/merged": {
+      "prs": [
+        {
+          "number": 202,
+          "state": "MERGED",
+          "headRefName": "feat/merged",
+          "baseRefName": "staging"
+        }
+      ],
+      "cmp": {
+        "staging": [
+          1,
+          0
+        ],
+        "main": [
+          3,
+          2
+        ]
+      }
+    },
+    "feat/closed": {
+      "prs": [
+        {
+          "number": 203,
+          "state": "CLOSED",
+          "headRefName": "feat/closed",
+          "baseRefName": "staging"
+        }
+      ],
+      "cmp": {
+        "staging": [
+          1,
+          0
+        ],
+        "main": [
+          3,
+          2
+        ]
+      }
+    },
+    "feat/intrunk": {
+      "prs": [],
+      "cmp": {
+        "staging": [
+          3,
+          1
+        ],
+        "main": [
+          0,
+          4
+        ]
+      }
+    },
+    "wip/odd": {
+      "prs": [],
+      "cmp": {
+        "staging": [
+          312,
+          40
+        ],
+        "main": [
+          400,
+          2
+        ]
+      }
+    },
+    "feat/basetie": {
+      "prs": [],
+      "cmp": {
+        "staging": [
+          3,
+          5
+        ],
+        "main": [
+          3,
+          2
+        ]
+      },
+      "files": [
+        "x.ts"
+      ],
+      "merge_base": "m3"
+    },
+    "feat/cmpfail": {
+      "prs": [],
+      "cmp": {
+        "staging": [
+          1,
+          1
+        ],
+        "main": [
+          6,
+          1
+        ]
+      },
+      "compare_fail": true
+    },
+    "feat/many": {
+      "prs": [],
+      "cmp": {
+        "staging": [
+          1,
+          1
+        ],
+        "main": [
+          6,
+          1
+        ]
+      },
+      "files_count": 300,
+      "merge_base": "m5"
+    },
+    "feat/old2": {
+      "prs": [],
+      "cmp": {
+        "staging": [
+          1,
+          1
+        ],
+        "main": [
+          6,
+          1
+        ]
+      },
+      "files": [
+        "old.ts"
+      ],
+      "merge_base": "m4"
+    },
+    "docs/orphan": {
+      "prs": [],
+      "cmp": {},
+      "orphan": true
+    }
+  }
+}

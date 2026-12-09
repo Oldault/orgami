@@ -1,0 +1,29 @@
+[
+  {
+    "id": 100,
+    "activity_type": "push",
+    "ref": "refs/heads/feat/many",
+    "timestamp": "2026-12-08T10:00:00Z",
+    "actor": {
+      "login": "alice"
+    }
+  },
+  {
+    "id": 101,
+    "activity_type": "push",
+    "ref": "refs/heads/feat/old2",
+    "timestamp": "2026-12-08T00:00:00Z",
+    "actor": {
+      "login": "bob"
+    }
+  },
+  {
+    "id": 102,
+    "activity_type": "push",
+    "ref": "refs/heads/feat/ancient",
+    "timestamp": "2026-12-01T00:00:00Z",
+    "actor": {
+      "login": "carol"
+    }
+  }
+]

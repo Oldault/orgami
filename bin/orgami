@@ -56,6 +56,8 @@ Setup
   orgami init <name> --org <github-org> [--docs-repo <url>] [--docs-path <dir>]
   orgami init <name> --org <github-org> --exclude <regex,…>
                                         skip repos whose name matches: '-infra$', not '*-infra'
+  orgami init <name> --org <github-org> --include <repo,…>
+                                        map only these repos, by name
   orgami join                           pick up an org a colleague already mapped
   orgami join <name> --repo <url>       the same, without the questions
   orgami schedule [--daily] [--off]     run on systemd, launchd or cron
@@ -137,6 +139,27 @@ Agents
   orgami agents --git-hook              refresh the block on merge and checkout
   orgami mcp                            serve the map over MCP, for any client
   orgami mcp --config <client>          the config snippet for cursor, zed, vscode, …
+
+Work in flight
+  orgami now [--repo R] [--zone Z] [--mine] [--json]
+                                        who works where right now, from GitHub
+  orgami now --refresh [--background] [--timeout S]
+                                        read GitHub again, in the background if asked
+  orgami now --setup [--from FILE] [--repos a,b] [--trunks t,…] [--checkout repo=path] [--me LOGIN]
+                                        turn it on for this organization; checks Slack when
+                                        the team file names a channel
+  orgami now --off                      turn it off again
+  orgami near [<path>…] [--repo R] [--base B] [--staged] [--refresh [--timeout S]]
+      [--json] [--brief | --line]       open PRs and fresh branches touching these paths
+  orgami where <PR|sha|branch> [--repo R] [--on t,…] [--no-fetch] [--json]
+                                        which trunks a change has reached
+  orgami where --gap <from> <to> [--repo R] [--since 30d] [--no-fetch] [--json]
+                                        what is on one trunk and not yet on the other
+  orgami declare "<intent>" [--zone p…] [--base B] [--yes] [--dry-run] [--json]
+                                        open or update a draft PR as this session's
+                                        declaration — pushes, asks first
+  orgami threads [--since 7d] [--dry-run] [--json]
+                                        turn your closed Slack threads into held note drafts
 
 More than one organization
   orgami use <name>                     make it the default
@@ -313,6 +336,12 @@ case $cmd in
     source "$ROOT/lib/notes.sh"
     source "$ROOT/lib/autonote.sh"
     cmd_note_sweep "$@"
+    ;;
+  now | near | where | declare | threads)
+    # Each lib sources what it needs, so a hook calling `near` pays for no more.
+    # shellcheck source=/dev/null
+    source "$ROOT/lib/$cmd.sh"
+    "cmd_$cmd" "$@"
     ;;
   playbook | playbooks)
     source "$ROOT/lib/notes.sh"

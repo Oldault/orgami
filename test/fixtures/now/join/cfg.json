@@ -1,0 +1,11 @@
+{
+  "repos": ["shop"],
+  "trunks": ["staging", "main", "dev"],
+  "zones": [{"name": "rbac registry", "paths": ["api/tests/rbac/"]}],
+  "hot": ["*.gen.*", "package-lock.json"],
+  "kinds": {"promotion": ["^release/"]},
+  "people": [{"name": "Alice", "login": "alice"}, {"name": "Bob", "login": "Bob"}],
+  "labels": {"none": "nothing"},
+  "idle_days": null,
+  "me": "alice"
+}

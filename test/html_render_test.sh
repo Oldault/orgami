@@ -26,7 +26,7 @@ cat >"$DIR/map/graph.json" <<'JSON'
  "nodes": [
    {"id": "repo:web", "kind": "repo", "name": "web",
     "meta": {"language": "TypeScript", "url": "https://github.com/acme/web",
-             "description": "storefront </script><script>alert(1)</script>"}},
+             "description": "storefront </script><script>alert(1)</script> <!--<script>x"}},
    {"id": "repo:billing", "kind": "repo", "name": "billing", "meta": {}},
    {"id": "host:api.acme.com", "kind": "host", "name": "api.acme.com", "meta": {}},
    {"id": "service:postgres", "kind": "service", "name": "postgres", "meta": {}}],
@@ -70,6 +70,8 @@ check "every edge survives" "$(jq '.edges | length' <<<"$data")" "4"
 
 check "a hostile description cannot close the tag" \
   "$(grep -c '</script><script>alert' "$page" || true)" "0"
+check "an opening comment cannot swallow the next script" \
+  "$(sed -n '/<script id="data"/,/<\/script>/p' "$page" | grep -c '<!--' || true)" "0"
 check "and is still there in the data" \
   "$(jq -r '[.nodes[] | select(.name == "web") | .description] | first | test("alert")' <<<"$data")" "true"
 

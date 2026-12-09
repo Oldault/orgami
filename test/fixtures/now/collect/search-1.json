@@ -1,0 +1,92 @@
+{
+  "data": {
+    "search": {
+      "issueCount": 4,
+      "pageInfo": {
+        "hasNextPage": true,
+        "endCursor": "c1"
+      },
+      "nodes": [
+        {
+          "number": 101,
+          "title": "Add the csv export (see #12)",
+          "url": "https://github.com/acme/shop/pull/101",
+          "isDraft": false,
+          "createdAt": "2026-12-08T09:00:00Z",
+          "updatedAt": "2026-12-09T10:00:00Z",
+          "author": {
+            "login": "alice"
+          },
+          "repository": {
+            "name": "shop"
+          },
+          "headRefName": "feat/sav/csv-export",
+          "baseRefName": "staging",
+          "changedFiles": 284,
+          "bodyText": "Follows #99 and #101, it&#39;s #99 again.\n(Cherry Picked From Commit 1a2b3c4d)\nDeploy token ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123 for testing.\nlorem ipsum dolor lorem ipsum dolor lorem ipsum dolor lorem ipsum dolor lorem ipsum dolor lorem ipsum dolor lorem ipsum dolor lorem ipsum dolor lorem ipsum dolor lorem ipsum dolor lorem ipsum dolor lorem ipsum dolor lorem ipsum dolor lorem ipsum dolor lorem ipsum dolor lorem ipsum dolor lorem ipsum dolor lorem ipsum dolor lorem ipsum dolor lorem ipsum dolor lorem ipsum dolor lorem ipsum dolor lorem ipsum dolor lorem ipsum dolor lorem ipsum dolor lorem ipsum dolor lorem ipsum dolor lorem ipsum dolor lorem ipsum dolor lorem ipsum dolor lorem ipsum dolor lorem ipsum dolor lorem ipsum dolor lorem ipsum dolor lorem ipsum dolor lorem ipsum dolor lorem ipsum dolor lorem ipsum dolor lorem ipsum dolor lorem ipsum dolor \nThread: https://acme.slack.com/archives/C000TEST/p1796800000000100?thread_ts=1796800000.000100&cid=C000TEST",
+          "files": {
+            "nodes": [
+              {
+                "path": "api/export/csv.ts"
+              },
+              {
+                "path": "api/export/index.ts"
+              },
+              {
+                "path": "package-lock.json"
+              }
+            ]
+          },
+          "commits": {
+            "nodes": [
+              {
+                "commit": {
+                  "oid": "aaa111",
+                  "statusCheckRollup": {
+                    "state": "SUCCESS"
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {},
+        {
+          "number": 102,
+          "title": "Rotate key sk-ant-abcdefghijklmnopqrstuvwxyz",
+          "url": "https://github.com/acme/shop/pull/102",
+          "isDraft": true,
+          "createdAt": "2026-12-07T09:00:00Z",
+          "updatedAt": "2026-12-08T10:00:00Z",
+          "author": null,
+          "repository": {
+            "name": "shop"
+          },
+          "headRefName": "fix/keys", "isCrossRepository": true,
+          "baseRefName": "main",
+          "changedFiles": 1,
+          "bodyText": "",
+          "files": {
+            "nodes": [
+              {
+                "path": "config/keys.ts"
+              }
+            ]
+          },
+          "commits": {
+            "nodes": [
+              {
+                "commit": {
+                  "oid": "bbb222",
+                  "statusCheckRollup": {
+                    "state": "FAILURE"
+                  }
+                }
+              }
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

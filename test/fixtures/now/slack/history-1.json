@@ -1,0 +1,28 @@
+{
+  "ok": true,
+  "has_more": true,
+  "response_metadata": {"next_cursor": "dXNlcjpVMEc5V0ZYTlo="},
+  "messages": [
+    {"type": "message", "user": "U000C", "ts": "1796813000.000600",
+     "user_profile": {"real_name": "Carol Doe", "display_name": "carol"},
+     "text": "agent of Carol\nbranch: `feat/cart/rounding`\nintent: finish the rounding fix from <https://github.com/acme/shop/pull/90|#90>"},
+    {"type": "message", "bot_id": "B000X", "username": "agent-bot", "bot_profile": {"name": "Agent Bot"},
+     "ts": "1796812000.000500",
+     "text": "agent of Alice\nbranch: `chore/ci/cache`\nintent: rotate the cache key, it used SECRET_PLACEHOLDER by mistake\nfrom: codex"},
+    {"type": "message", "user": "U000B", "ts": "1796811500.000450", "thread_ts": "1796810000.000100",
+     "text": "reply shown in the channel too", "subtype": "thread_broadcast"},
+    {"type": "message", "user": "U000B", "ts": "1796811000.000400",
+     "text": "the branch is broken again, anyone? zone: everywhere"},
+    {"type": "message", "user": "U000A", "ts": "1796810000.000100",
+     "user_profile": {"real_name": "Alice Doe", "display_name": "alice"},
+     "reply_count": 2, "latest_reply": "1796815000.000200",
+     "text": ":robot_face: *agent of* <@U000A>\n• branch: `feat/sav/export`\nworktree: `~/wt/export`\nzone: `api/app/sav/`, `api/tests/sav/` and `api/start/routes.ts`, not `api/tests/rbac/`\nintent: export &lt;100 rows as CSV &amp; keep the *filters*\nneighbours: <https://github.com/acme/shop/pull/101|bob's #101> touches `api/app/sav/`\nfrom: claude-code\n_Sent using Claude_"},
+    {"type": "message", "user": "U000B", "ts": "1796805000.000200",
+     "reactions": [{"name": "white_check_mark", "users": ["U000B"], "count": 1}],
+     "text": "[SHOP-12] agent of Bob · branch `fix/csv` · zone `web/src/csv/` (without `web/src/rbac/`) · intent https://github.com/acme/shop/pull/104 follow-up"},
+    {"type": "message", "subtype": "channel_join", "user": "U000D", "ts": "1796804000.000100",
+     "text": "<@U000D> has joined the channel"},
+    {"type": "message", "user": "U000D", "ts": "1796700000.000300",
+     "text": "🤖 agent of Dan\nbranch: `feat/search/facets`\nzone: `web/src/search/`\nintent: follow up on https://github.com/other/shop/pull/5 and <https://github.com/acme/unknown/pull/6>"}
+  ]
+}
