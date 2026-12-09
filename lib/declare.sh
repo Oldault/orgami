@@ -13,7 +13,7 @@
 # real commit, and until then the command says so and stops.
 
 # shellcheck source=/dev/null
-declare -F _near_origin_slug >/dev/null || source "$ROOT/lib/near.sh"
+declare -F _near_rel >/dev/null || source "$ROOT/lib/near.sh"
 
 DECLARE_USAGE='orgami declare "<intent>" [--zone <path>]... [--base <trunk>] [--yes] [--dry-run] [--json]'
 
@@ -212,7 +212,7 @@ _declare_main() {
 
   local outside="not a checkout of a repo in now.repos — cd into one, or add it: orgami now --setup --repos <repo>"
   top=$(git rev-parse --show-toplevel 2>/dev/null) || die "$outside"
-  slug=$(_near_origin_slug "$top") || die "$outside"
+  slug=$(now_origin_slug "$top") || die "$outside"
   owner=${slug%%/*}
   rname=${slug#*/}
   now_pick_company "$rname" "$owner" || true

@@ -29,22 +29,6 @@ _where_has_trunk() {
   _where_git rev-parse --verify -q "refs/remotes/origin/$1" >/dev/null 2>&1
 }
 
-# _where_origin_slug [dir] — owner/repo of the origin remote. Not
-# now_origin_slug: it validates the owner before reading the repo out of
-# BASH_REMATCH, the owner check runs its own =~ and empties it, and under set -u
-# the unset element ends the whole subshell. Until lib/now.sh copies the
-# matches first, where parses its own.
-_where_origin_slug() {
-  local url owner repo
-  url=$(git -C "${1:-$PWD}" remote get-url origin 2>/dev/null) || return 1
-  url=${url%/}
-  url=${url%.git}
-  [[ $url =~ [:/]([^/:]+)/([^/:]+)$ ]] || return 1
-  owner=${BASH_REMATCH[1]} repo=${BASH_REMATCH[2]}
-  valid_gh_name "$owner" owner && valid_gh_name "$repo" repo || return 1
-  printf '%s/%s\n' "$owner" "$repo"
-}
-
 # _where_repo <--repo value> — the watched repo this command is about: the
 # flag, else the checkout we stand in, else the only watched one.
 _where_repo() {
@@ -54,7 +38,7 @@ _where_repo() {
       die "--repo: no watched or mapped repository called '$flag' — orgami now --setup --repos adds one"
     return 0
   fi
-  if slug=$(_where_origin_slug); then
+  if slug=$(now_origin_slug); then
     owner=${slug%%/*}
     if [[ ${owner,,} == "${ORG,,}" ]] && now_canonical_repo "${slug#*/}"; then return 0; fi
   fi
@@ -67,7 +51,7 @@ _where_repo() {
 # else the configured or recorded one. Dies naming the setup flag that fixes it.
 _where_checkout() {
   local repo=$1 top slug canon co
-  if top=$(git rev-parse --show-toplevel 2>/dev/null) && slug=$(_where_origin_slug "$top") &&
+  if top=$(git rev-parse --show-toplevel 2>/dev/null) && slug=$(now_origin_slug "$top") &&
     canon=$(now_canonical_repo "${slug#*/}" 2>/dev/null) && [[ $canon == "$repo" ]]; then
     printf '%s\n' "$top"
     return 0
@@ -366,7 +350,7 @@ cmd_where() {
     [[ -z $since ]] || die "--since goes with --gap — usage: orgami where --help"
   fi
 
-  if [[ -z ${ORGAMI_COMPANY:-} ]] && slug=$(_where_origin_slug); then
+  if [[ -z ${ORGAMI_COMPANY:-} ]] && slug=$(now_origin_slug); then
     now_pick_company "${slug#*/}" "${slug%%/*}" || true
   fi
   now_load

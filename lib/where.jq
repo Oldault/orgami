@@ -96,8 +96,8 @@ def _w_decide($s; $reading; $repo):
           | (first($t.patch_subjects | _w_records[] | select(.[0] == $p.sha) | .[1]) // null | _w_subject_pr) as $pr
           | ($pm | map(.candidate) | unique | length) as $k
           | {trunk: $t.trunk, status: "same_patch", sha: $p.sha, pr: $pr, since: $t.since,
-             evidence: "\($p.sha | _w7) has the same patch as \($p.candidate | _w7)\($pr | _w_pr_suffix)"
-                       + (if $k > 1 then ", and \($k - 1) more of its commits" else "" end)}
+             evidence: ("\($p.sha | _w7) has the same patch as \($p.candidate | _w7)\($pr | _w_pr_suffix)"
+                       + (if $k > 1 then ", and \($k - 1) more of its commits" else "" end))}
         else
           _w_pending($reading; $repo; $s.number; $t.trunk) as $w
           | if $w != null then

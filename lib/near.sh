@@ -16,21 +16,6 @@ declare -F now_cochange >/dev/null || source "$ROOT/lib/now_log.sh"
 NEAR_USAGE='orgami near [<path>...] [--repo R] [--base B] [--staged] [--file P] [--refresh [--timeout S]] [--json]
                    [--hook [--alert] | --brief | --line]'
 
-# _near_origin_slug <dir> — owner/repo from the origin remote, or status 1.
-# Its own copy rather than now_origin_slug: that one validates the owner before
-# reading the repo out of BASH_REMATCH, and the validation's own regex match
-# empties BASH_REMATCH, so under `set -u` it fails on every URL.
-_near_origin_slug() {
-  local url owner name
-  url=$(git -C "$1" remote get-url origin 2>/dev/null) || return 1
-  url=${url%/}
-  url=${url%.git}
-  [[ $url =~ [:/]([^/:]+)/([^/:]+)$ ]] || return 1
-  owner=${BASH_REMATCH[1]} name=${BASH_REMATCH[2]}
-  valid_gh_name "$owner" owner && valid_gh_name "$name" repo || return 1
-  printf '%s/%s\n' "$owner" "$name"
-}
-
 # _near_rel <toplevel> <cwd prefix> <path>... — the paths relative to the
 # toplevel, as a JSON array. A path outside the checkout is dropped.
 _near_rel() {
@@ -118,7 +103,7 @@ _near_main() {
   fi
   local outside="not a checkout of a repo in now.repos — cd into one, or add it: orgami now --setup --repos <repo>"
   top=$(git -C "$wd" rev-parse --show-toplevel 2>/dev/null) || die "$outside"
-  slug=$(_near_origin_slug "$top") || die "$outside"
+  slug=$(now_origin_slug "$top") || die "$outside"
   owner=${slug%%/*}
   rname=${repo_flag:-${slug#*/}}
   now_pick_company "$rname" "$owner" || true

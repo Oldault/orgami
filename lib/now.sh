@@ -25,13 +25,15 @@ NOW_TEAM_KEYS='["repos","trunks","window_hours","max_age_minutes","max_branches"
 
 # now_origin_slug [dir] — owner/repo from the origin remote, or status 1.
 now_origin_slug() {
-  local url
+  local url owner repo
   url=$(git -C "${1:-$PWD}" remote get-url origin 2>/dev/null) || return 1
   url=${url%/}
   url=${url%.git}
   [[ $url =~ [:/]([^/:]+)/([^/:]+)$ ]] || return 1
-  valid_gh_name "${BASH_REMATCH[1]}" owner && valid_gh_name "${BASH_REMATCH[2]}" repo || return 1
-  printf '%s/%s\n' "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"
+  # Copied out first: valid_gh_name runs its own =~, which resets BASH_REMATCH.
+  owner=${BASH_REMATCH[1]} repo=${BASH_REMATCH[2]}
+  valid_gh_name "$owner" owner && valid_gh_name "$repo" repo || return 1
+  printf '%s/%s\n' "$owner" "$repo"
 }
 
 # _now_map_names <company dir> — the repository names the map holds, as a JSON
