@@ -407,6 +407,14 @@ check "--refresh: still answers from the reading there is" "$(jq -r .repo <<<"$o
 has "--refresh: says the refresh did not finish" "$err" "the refresh did not finish"
 check "--refresh: the reading is untouched" "$(cat "$NOWD/now.json")" "$before"
 has "--refresh: it did try GitHub" "$(cat "$GH_LOG")" "gh api"
+check "--refresh failed: the JSON says not refreshed" "$(jq -r .refreshed <<<"$out")" false
+check "--refresh failed: the text says so first" "$(jq -r '.text | split("\n")[0]' <<<"$out")" \
+  "not refreshed: the refresh did not finish, so this is the reading there was"
+ORGAMI_BIN_STUB='' run "$SHOP" --refresh --timeout 10 --line
+has "--refresh failed: the one line says so" "$out" "READ 11:57 (not refreshed)"
+run "$SHOP" --json
+check "no --refresh: refreshed is null" "$(jq -r .refreshed <<<"$out")" null
+hasnt "no --refresh: no such line" "$(jq -r .text <<<"$out")" "not refreshed"
 
 # --- a directory, a rename, another trunk's registries, --repo, the trunk's own fetch -------------
 
@@ -509,6 +517,97 @@ decl=$(jqnear "$f2" text)
 has "declarations: an unmatched one is listed as quoted evidence" "$decl" "declared, not matched to any work (quoted, newest first)"
 has "declarations: quoted, with its link" "$decl" '  Carol, 9 Dec 11:16: "taking the export zone"  https://acme.slack.com/archives/C000TEST/p1'
 hasnt "declarations: never in the one line" "$(jqnear "$f2" line)" "export zone"
+
+# --- standing on a trunk, sources that failed, registries only from my paths -----------
+
+# A reading of one repo whose trunks are dev and staging. On staging, a PR
+# based on staging is not "stacked on this branch": it is a peer like any
+# other. Hot files: gen/registry.ts by name, and db/schema.ts by the cfg glob.
+trunk_reading=$(jq -nc '
+  def w($n; $branch; $base; $files):
+    {id: "pr:shop#\($n)", type: "pr", repo: "shop", number: $n, branch: $branch, base: $base,
+     author: "bob", updated: "2026-12-09T11:00:00Z", files: $files, url: "https://github.com/acme/shop/pull/\($n)"};
+  {version: 1, org: "acme", generated_epoch: 1796817500, window: {since: "2026-12-07T12:00:00Z"},
+   sources: {prs: {ok: true}, branches: {ok: true}}, trunks: [], hot: {shop: ["gen/registry.ts"]},
+   work: [w(401; "feat/a/one"; "staging"; ["src/a/one.ts", "gen/registry.ts"]),
+          w(402; "feat/b/two"; "staging"; ["src/b/two.ts", "gen/registry.ts", "db/schema.ts"]),
+          w(403; "feat/a/three"; "feat/a/one"; ["src/a/three.ts"]),
+          {id: "branch:shop:feat/c/four", type: "branch", repo: "shop", number: null, branch: "feat/c/four",
+           base: "staging", author: "carol", pushed_at: "2026-12-09T10:00:00Z", files: ["src/a/one.ts"]}]}')
+echo "$trunk_reading" >"$tmp/trunk.json"
+jqtrunk() {
+  jq -n -r -L lib --slurpfile reading "$1" --argjson facts "$2" \
+    --argjson cfg '{"trunks": ["dev", "staging"], "hot": ["db/*.ts"], "me": "alice"}' \
+    --argjson people '[]' --argjson workspaces null --argjson hot '[]' --argjson now "$NOW" \
+    --arg org acme --arg mode "$3" -f lib/near.jq
+}
+ft='{"repo": "shop", "branch": "staging", "base": "staging", "paths": ["src/a/one.ts", "db/schema.ts"], "cochange": null}'
+tj=$(jqtrunk "$tmp/trunk.json" "$ft" json)
+check "on a trunk: nothing is yours by branch" "$(jq -c '[.yours[].id]' <<<"$tj")" '[]'
+check "on a trunk: work based on it is compared as a peer" "$(jq -c '[.same_files[] | .number // .branch]' <<<"$tj")" \
+  '[401,"feat/c/four"]'
+hasnt "on a trunk: never stacked on this branch" "$(jq -r .text <<<"$tj")" "stacked on this branch"
+check "on a trunk: the hot file I named, open elsewhere" "$(jq -c '.registries.files' <<<"$tj")" '["db/schema.ts"]'
+check "on a trunk: registries name only the work that holds it" "$(jq -c '[.registries.work[].number]' <<<"$tj")" '[402]'
+# Off a trunk, the same stack is still mine.
+fs='{"repo": "shop", "branch": "feat/a/one", "base": "staging", "paths": ["src/a/three.ts"], "cochange": null}'
+check "off a trunk: a PR based on my branch is still stacked on it" \
+  "$(jqtrunk "$tmp/trunk.json" "$fs" json | jq -r '.yours[] | select(.number == 403) | .relation')" "stacked on this branch"
+
+# Registries list only hot files that are in my paths: a hot file that merely
+# changes with mine (co-change) or sits outside every path I named is not one.
+fc='{"repo": "shop", "branch": "feat/z/mine", "base": "staging", "paths": ["src/b/two.ts"],
+     "cochange": {"missing": false, "span": {"commits": 10}, "touching": 4,
+                  "files": [{"path": "gen/registry.ts", "share": 0.9, "authors": 3}]}}'
+rj=$(jqtrunk "$tmp/trunk.json" "$fc" json)
+check "registries: a co-changed hot file is not mine" "$(jq -c .registries <<<"$rj")" null
+fd='{"repo": "shop", "branch": "feat/z/mine", "base": "staging", "paths": ["gen/", "src/z/"], "cochange": null}'
+rd=$(jqtrunk "$tmp/trunk.json" "$fd" json)
+check "registries: a hot file under a directory I named is mine" "$(jq -c .registries.files <<<"$rd")" '["gen/registry.ts"]'
+check "registries: the work holding it" "$(jq -c '[.registries.work[].number]' <<<"$rd")" '[401,402]'
+fo='{"repo": "shop", "branch": "feat/z/mine", "base": "staging", "paths": ["src/b/"], "cochange": null}'
+check "registries: a hot file in a PR I share a directory with stays out" \
+  "$(jqtrunk "$tmp/trunk.json" "$fo" json | jq -c .registries)" null
+
+# A PR search that failed: the count is unknown, never 0, and GitHub is still
+# a source when the branches were read.
+jq '.sources.prs = {ok: false} | .errors = [{source: "prs", message: "gh timed out"}]' "$tmp/trunk.json" >"$tmp/trunk.noprs.json"
+np=$(jqtrunk "$tmp/trunk.noprs.json" "$fo" json)
+check "prs unread: header count is null" "$(jq -c .header.prs <<<"$np")" null
+check "prs unread: branches still counted" "$(jq -c .header.branches <<<"$np")" 1
+check "prs unread: GitHub still a source" "$(jq -c .header.sources <<<"$np")" '["GitHub"]'
+has "prs unread: the header says so" "$(jq -r .text <<<"$np")" \
+  "found in 1 branch pushed since 7 Dec 12:00; open PRs not read this time, reading"
+hasnt "prs unread: never 0 open PRs" "$(jq -r .text <<<"$np")" "0 open PRs"
+has "prs unread: the session line says so" "$(jqtrunk "$tmp/trunk.noprs.json" "$fo" hook)" \
+  "open PRs not read this time, 1 branch"
+fn='{"repo": "shop", "branch": "feat/z/mine", "base": "staging", "paths": ["docs/none.md"], "cochange": null}'
+has "prs unread: nothing found says what was not read" "$(jqtrunk "$tmp/trunk.noprs.json" "$fn" text)" \
+  "nothing found in 1 branch pushed since 7 Dec 12:00; open PRs not read this time"
+jq '.sources = {prs: {ok: false}, branches: {ok: false}}
+    | .errors = [{source: "prs", message: "x"}, {source: "branches shop", message: "y"}]' "$tmp/trunk.json" >"$tmp/trunk.none.json"
+nn=$(jqtrunk "$tmp/trunk.none.json" "$fn" json)
+check "nothing read: both counts null" "$(jq -c '[.header.prs, .header.branches]' <<<"$nn")" '[null,null]'
+check "nothing read: GitHub is not a source" "$(jq -c .header.sources <<<"$nn")" '[]'
+has "nothing read: said in the header" "$(jq -r .text <<<"$nn")" "neither open PRs nor branches were read this time, reading"
+has "nothing read: and instead of nothing found" "$(jq -r .text <<<"$nn")" \
+  "nothing found: neither open PRs nor branches were read this time"
+has "nothing read: the session line" "$(jqtrunk "$tmp/trunk.none.json" "$fn" hook)" \
+  "open PRs not read this time, branches not read this time"
+
+# A branch cut from a trunk it shares no history with changes every file:
+# thousands of paths (here new, untracked ones) reach jq through files, never
+# one argv string, which exec caps at 128 KiB.
+BIG=$tmp/big
+rgit clone -q "$ORIGIN" "$BIG"
+rgit -C "$BIG" checkout -q -b feat/big origin/staging
+long=$(printf 'd%.0s' {1..90})
+mkdir -p "$BIG/$long"
+for ((i = 0; i < 2000; i++)); do : >"$BIG/$long/file-$i.ts"; done
+run "$BIG" --json
+check "thousands of paths: near answers" "$rc" 0
+check "thousands of paths: every one is counted" "$(jq '.facts.paths | length' <<<"$out")" 2000
+hasnt "thousands of paths: no argument list error" "$err" "Argument list too long"
 
 if ((fail)); then
   echo "near: FAILED" >&2

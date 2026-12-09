@@ -97,7 +97,7 @@ _near_main() {
   local hook=false wd=$PWD top slug owner rname here co repo branch prefix
   local info pr_base trunks t base="" base_source=none base_ref="" base_sha="" behind="" fetch_age
   local best="" best_n="" lr n_behind n_ahead max_ahead paths cochange=null hot='[]' ws=null hf
-  local age max facts people result
+  local age max people result refreshed="" work
   [[ $mode == hook || $mode == alert ]] && hook=true
 
   # The Edit hook names a file whose directory may not exist yet (a Write
@@ -135,8 +135,11 @@ _near_main() {
   [[ $repo == "$here" ]] && _near_record_checkout "$repo" "$top"
 
   if [[ $refresh == true ]]; then
-    (_now_refresh false "$timeout" true text '{}') ||
+    refreshed=true
+    (_now_refresh false "$timeout" true text '{}') || {
+      refreshed=false
       log "the refresh did not finish — showing the reading there is"
+    }
   fi
   if [[ ! -f $NOW_DIR/now.json ]]; then
     if [[ $hook == true ]]; then
@@ -238,19 +241,30 @@ _near_main() {
   fi
   people=$(_now_people)
 
-  facts=$(jq -nc --arg repo "$repo" --arg branch "$branch" --arg top "$top" --arg base "$base" \
+  # The paths and what is built from them go to jq through files: a branch
+  # cut from a trunk it shares no history with changes thousands of files,
+  # past what one argument to exec may hold.
+  work=$(mktemp -d) || die "could not make a temp dir"
+  printf '%s\n' "$paths" >"$work/paths.json"
+  printf '%s\n' "$cochange" >"$work/cochange.json"
+  if jq -nc --arg repo "$repo" --arg branch "$branch" --arg top "$top" --arg base "$base" \
     --arg src "$base_source" --arg sha "$base_sha" --arg behind "$behind" --arg fa "$fetch_age" \
-    --argjson paths "$paths" --argjson cfg "$NOW_CFG" --argjson cc "$cochange" '
+    --arg refreshed "$refreshed" --slurpfile paths "$work/paths.json" --argjson cfg "$NOW_CFG" \
+    --slurpfile cc "$work/cochange.json" '
     def nul: if . == "" then null else . end;
     def num: if . == "" then null else tonumber end;
     {repo: $repo, branch: ($branch | nul), toplevel: $top, base: ($base | nul), base_source: $src,
-     base_sha: ($sha | nul), behind: ($behind | num), fetch_age: ($fa | num), paths: $paths,
-     me: $cfg.me, cochange: $cc}')
-
-  result=$(jq -n -r -L "$ROOT/lib" --slurpfile reading "$NOW_DIR/now.json" --argjson facts "$facts" \
-    --argjson cfg "$NOW_CFG" --argjson people "$people" --argjson workspaces "$ws" --argjson hot "$hot" \
-    --argjson now "$(now_epoch)" --arg org "$ORG" --arg mode "$mode" -f "$ROOT/lib/near.jq") ||
+     base_sha: ($sha | nul), behind: ($behind | num), fetch_age: ($fa | num), paths: $paths[0],
+     me: $cfg.me, cochange: $cc[0],
+     refreshed: (if $refreshed == "" then null else $refreshed == "true" end)}' >"$work/facts.json" &&
+    result=$(jq -n -r -L "$ROOT/lib" --slurpfile reading "$NOW_DIR/now.json" --slurpfile facts "$work/facts.json" \
+      --argjson cfg "$NOW_CFG" --argjson people "$people" --argjson workspaces "$ws" --argjson hot "$hot" \
+      --argjson now "$(now_epoch)" --arg org "$ORG" --arg mode "$mode" -f "$ROOT/lib/near.jq"); then
+    rm -rf "$work"
+  else
+    rm -rf "$work"
     die "could not read $NOW_DIR/now.json — run: orgami now --refresh"
+  fi
   [[ -z $result ]] || printf '%s\n' "$result"
 }
 

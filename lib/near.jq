@@ -7,8 +7,10 @@
 #      --argjson now N --arg org O --arg mode M -f lib/near.jq
 #
 # $facts       {repo, branch, toplevel, base, base_source, base_sha, behind,
-#               fetch_age, paths, me, cochange}, gathered from local git by
+#               fetch_age, paths, me, cochange, refreshed}, gathered from local git by
 #               near.sh; cochange is now_cochange's answer, or null when skipped
+#               (refreshed: null without --refresh, false when it failed);
+#               an object, or a one-element array from --slurpfile
 # $cfg         the now config (defaults are filled in again here)
 # $people      [{login, name}]
 # $workspaces  {repo: [dir]} or map/repos.json, or null
@@ -27,6 +29,16 @@ include "now";
 # --- small words --------------------------------------------------------------------
 
 def _nr_plural($n; $one; $many): "\($n) \(if $n == 1 then $one else $many end)";
+
+# What the reading searched, for "found in …" and "nothing found in …". A
+# count is null when its source failed: not read is not the same as none.
+def _nr_searched($h; $sincep):
+  [if $h.prs != null then _nr_plural($h.prs; "open PR"; "open PRs") else empty end,
+   if $h.branches != null then "\(_nr_plural($h.branches; "branch"; "branches")) pushed \($sincep)" else empty end]
+  | if length == 0 then "neither open PRs nor branches were read this time"
+    else join(" and ")
+         + (if $h.prs == null then "; open PRs not read this time"
+            elif $h.branches == null then "; branches not read this time" else "" end) end;
 
 # 4000 → "4,000".
 def _nr_k: tostring | if length <= 3 then . else (.[:-3] | _nr_k) + "," + .[-3:] end;
@@ -79,7 +91,9 @@ def _nr_out:
 def _nr_view:
   ($reading[0] // {}) as $r
   | now_cfg($cfg) as $c
-  | ($facts // {}) as $f
+  # near.sh hands the facts over as a file (--slurpfile), the backtest as
+  # --argjson: either way they are one object.
+  | ($facts | if type == "array" then .[0] else . end // {}) as $f
   | $f.repo as $repo
   | (if ($org // "") == "" then $r.org else $org end) as $orgname
   | (if ($f.branch // "") == "" then null else $f.branch end) as $branch
@@ -88,7 +102,11 @@ def _nr_view:
   | ($f.me // $c.me) as $me
   | (($hot // []) | if type == "object" then (.[$repo] // []) elif type == "array" then . else [] end) as $h0
   | ([($h0[] | if type == "object" then .path else . end), ((($r.hot // {})[$repo] // [])[])] | map(strings) | unique) as $H
-  | ($c.trunks // []) as $trunks
+  # A default branch the reading read CI for is a trunk too, as near.sh counts it.
+  | ([($c.trunks // [])[], (($r.trunks // [])[] | select(.repo == $repo) | .branch)] | map(strings) | unique) as $trunks
+  # Standing on a trunk, nothing is stacked on "this branch": what is based on
+  # it is everybody's work, compared like any peer.
+  | ($branch != null and any($trunks[]; . == $branch)) as $ontrunk
   | [($r.work // [])[] | select(.repo == $repo)] as $inrepo
   # The caller's own branch is not a neighbour of itself.
   | [$inrepo[] | select(($branch != null and .branch == $branch) | not)] as $work
@@ -98,7 +116,6 @@ def _nr_view:
 
   # My paths: the hot ones never make a neighbour, they make the registries line.
   | [$paths[] | select(now_is_hot($c; $H) | not)] as $mycold
-  | [$paths[] | select(now_is_hot($c; $H))] as $myhot
   | (reduce ($mycold[] | select(endswith("/") | not)) as $p ({}; .[$p] = true)) as $myset
   # A directory I named (near.sh keeps its trailing slash) holds every file under it.
   | [$mycold[] | select(endswith("/"))] as $mydirs
@@ -110,8 +127,8 @@ def _nr_view:
            | select((($withfiles | length) >= 2 and all($withfiles[]; any(.zones[]; . == $z))) | not))) as $myzones
 
   # Mine: what I opened, and my stack both ways, whoever opened it.
-  | (if $branch == null then [] else [_now_up($trunks; $inrepo; $repo; $base; [$branch]) | .id] end) as $up
-  | (if $branch == null then [] else [_now_down($trunks; $inrepo; $repo; [$branch]; [$branch]) | .id] end) as $down
+  | (if $branch == null or $ontrunk then [] else [_now_up($trunks; $inrepo; $repo; $base; [$branch]) | .id] end) as $up
+  | (if $branch == null or $ontrunk then [] else [_now_down($trunks; $inrepo; $repo; [$branch]; [$branch]) | .id] end) as $down
   | ([$items[] | select($me != null and ((.author // "") | ascii_downcase) == ($me | ascii_downcase)) | .id]
      + $up + $down | unique) as $mine
 
@@ -134,14 +151,16 @@ def _nr_view:
   | ([$yours[].id, $same_files[].id, $same_zone[].id]) as $placed
 
   | ($f.cochange) as $cc
-  | ([($cc.files // [])[]? | .path | strings]) as $ccpaths
-  # Registries: hot files among my paths or what usually changes with them,
-  # open in other work that is not listed above. Ports, promotions and idle
-  # work have their own lines. A peer aimed at another trunk never merges where
-  # I do (the trunks share no history), so nobody rebases on it.
-  | ([$myhot[], ($ccpaths[] | select(now_is_hot($c; $H)))] | unique) as $hotset
-  | ([$items[] | select(((.kind == "peer" and aimed) or .kind == "stack") and (.id as $id | any($placed[]; . == $id) | not))
-      | . + {hot_shared: ([.files[] | . as $p | select(any($hotset[]; . == $p))] | unique)}
+  # Registries: hot files that are among my paths (named, or under a directory
+  # I named) and open in other work not listed above. A hot file that merely
+  # changes with mine is not one I touch: co-change has its own section, and a
+  # generated registry rebuilt by everyone would otherwise name every PR. Ports,
+  # promotions and idle work have their own lines. A peer aimed at another
+  # trunk never merges where I do (the trunks share no history), so nobody
+  # rebases on it.
+  | def mypath: . as $p | any($paths[]; . as $d | $p == $d or (($d | endswith("/")) and ($p | startswith($d))));
+    ([$items[] | select(((.kind == "peer" and aimed) or .kind == "stack") and (.id as $id | any($placed[]; . == $id) | not))
+      | . + {hot_shared: ([.files[] | select(now_is_hot($c; $H) and mypath)] | unique)}
       | select(.hot_shared | length > 0)]) as $reg
   | (if ($reg | length) == 0 then null else {files: ([$reg[].hot_shared[]] | unique), work: $reg} end) as $registries
 
@@ -164,19 +183,30 @@ def _nr_view:
 
   | ($r.generated_epoch // ($r.generated | now_epoch_of)) as $gen
   | (if $gen == null then null else ($now - $gen | if . < 0 then 0 else . end) end) as $agesec
+  # A source that failed this time was not read: its count is null, never a
+  # firm 0, and it does not count towards where the reading came from. Only
+  # this repo's errors count: another repo's failed branches say nothing here.
+  | ($r.errors // []) as $errs
+  | ($r.sources.prs.ok == false or any($errs[]; .source == "prs")) as $prs_unread
+  | any($errs[]; .source == "branches \($repo)") as $br_unread
+  | any($errs[]; .source == "ci \($repo)") as $ci_unread
+  | (($r.sources.prs != null and ($prs_unread | not))
+     or ($r.sources.branches != null and ($br_unread | not))
+     or ($r.sources.ci != null and ($ci_unread | not))) as $github
   | {version: 1,
      repo: $repo, branch: $branch, base: $base, base_source: $f.base_source,
-     facts: ($f | del(.cochange) | .paths = $paths),
+     refreshed: (if $f.refreshed == true or $f.refreshed == false then $f.refreshed else null end),
+     facts: ($f | del(.cochange, .refreshed) | .paths = $paths),
      labels: $c.labels,
-     header: {prs: ([$inrepo[] | select(.type == "pr")] | length),
-              branches: ([$inrepo[] | select(.type == "branch")] | length),
+     header: {prs: (if $prs_unread then null else [$inrepo[] | select(.type == "pr")] | length end),
+              branches: (if $br_unread then null else [$inrepo[] | select(.type == "branch")] | length end),
               since: $r.window.since, since_text: ($r.window.since | now_fmt_time),
               generated: $r.generated, generated_epoch: $gen, clock: ($gen | _nr_clock),
               age_seconds: $agesec, age: ($agesec | now_dur),
               stale: ($agesec == null or $agesec > (($c.max_age_minutes // 10) * 60)),
               max_age_minutes: ($c.max_age_minutes // 10),
               idle_days: ($c.idle_days // 7),
-              sources: [if $r.sources.prs != null or $r.sources.branches != null or $r.sources.ci != null then "GitHub" else empty end,
+              sources: [if $github then "GitHub" else empty end,
                         if $r.sources.slack.ok == true then "Slack" else empty end]},
      yours: [$yours[] | _nr_out],
      same_files: [$same_files[] | _nr_out],
@@ -233,6 +263,7 @@ def _nr_render($brief):
   | (if $since != null then "since \($since)" else "in the window" end) as $sincep
   | ($v.facts.fetch_age) as $fa
   | [
+      (if $v.refreshed == false then "not refreshed: the refresh did not finish, so this is the reading there was" else empty end),
       ("\($v.repo) · \($v.branch // "detached HEAD")"
        + (if $v.base != null then
             " from \($v.base)"
@@ -241,7 +272,7 @@ def _nr_render($brief):
             + (if $fa == null then " (never fetched)" else " (as of last fetch \($fa | now_dur | _nr_ago))" end)
           else " · compared against no trunk" end)
        + " · " + _nr_plural($v.facts.paths | length; "path"; "paths")),
-      ("found in \(_nr_plural($v.header.prs; "open PR"; "open PRs")) and \(_nr_plural($v.header.branches; "branch"; "branches")) pushed \($sincep), reading "
+      ((_nr_searched($v.header; $sincep) | if startswith("neither") then . else "found in " + . end) + ", reading "
        + ($v.header | _nr_age_text)
        + (if $v.header.stale and $v.header.age_seconds != null then " (older than \($v.header.max_age_minutes) min; refreshing in the background)" else "" end)
        + "."),
@@ -282,7 +313,7 @@ def _nr_render($brief):
            + (if $n == 1 then "touches" else "touch" end) + " these files (\($v.idle | _nr_numbers))"
        else empty end),
       (if ([$v.yours, $v.same_files, $v.same_zone.work, $v.ports, $v.promotions, $v.idle] | map(length) | add) == 0 and $v.registries == null then
-         "nothing found in \(_nr_plural($v.header.prs; "open PR"; "open PRs")) and \(_nr_plural($v.header.branches; "branch"; "branches")) pushed \($sincep)"
+         (_nr_searched($v.header; $sincep) | if startswith("neither") then "nothing found: " + . else "nothing found in " + . end)
        else empty end),
       (if $v.cochange == null then empty
        elif $v.cochange.missing then "co-change not read yet: the next refresh in this checkout builds it"
@@ -332,7 +363,7 @@ def _nr_line:
         "\($L.registries // "registries"): \(_nr_cap([$v.registries.files[] | _nr_base] | unique; 3; ", ")) in "
         + ([$v.registries.work[] | if .type == "pr" then "#\(.number)" else "\($L.branch // "branch") \(.branch | _nr_branch)" end] | join(" "))
       else empty end),
-     "\($L.reading // "reading") \($v.header.clock)"]
+     "\($L.reading // "reading") \($v.header.clock)" + (if $v.refreshed == false then " (not refreshed)" else "" end)]
   | join(" · ");
 
 # --hook (§6.1) and --hook --alert (§6.2). The alert speaks only when another
@@ -344,7 +375,10 @@ def _nr_hook($alert):
   | def who: (.author_name | _nr_name);
     def touch: (if .type == "pr" then "#\(.number) \(who)" else "a branch of \(who)" end)
                + " (\(_nr_cap([.shared[] | _nr_base] | unique; 3; ", ")))";
-  [(if $alert then empty else "\(_nr_plural($v.header.prs; "open PR"; "open PRs")), \(_nr_plural($v.header.branches; "branch"; "branches"))" end),
+  [(if $alert then empty
+    else (if $v.header.prs == null then "open PRs not read this time" else _nr_plural($v.header.prs; "open PR"; "open PRs") end)
+         + ", "
+         + (if $v.header.branches == null then "branches not read this time" else _nr_plural($v.header.branches; "branch"; "branches") end) end),
    (if ($v.same_files | length) > 0 then "touching your files: " + _nr_cap([$v.same_files[] | touch]; 3; ", ") else empty end),
    (if ($alert | not) and ($v.same_zone.work | length) > 0 then "same zone: \($v.same_zone.work | _nr_numbers)" else empty end),
    (if ($alert | not) and $v.registries != null then "registries also open in \($v.registries.work | _nr_numbers)" else empty end),
