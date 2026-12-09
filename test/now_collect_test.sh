@@ -156,6 +156,10 @@ p102=$(jq -c '.items[] | select(.number == 102)' "$out")
 check "pr ghost, draft, failing checks" "$(jq -c '[.author, .quoted.author, .draft, .checks, .port_marker, .refs, .slack_links, .files_truncated]' <<<"$p102")" \
   '["ghost","ghost",true,"FAILURE",false,[],[],false]'
 ok "pr title redacted" "$(jq '.quoted.title | contains("[redacted]") and (contains("sk-ant-") | not)' <<<"$p102")"
+# A fork's PR is marked, so declare never pushes to a branch it does not hold.
+check "pr from a fork: cross_repo" "$(jq .cross_repo <<<"$p102")" true
+check "pr from this repository: not cross_repo" "$(jq .cross_repo <<<"$p101")" false
+check "the PR query asks GitHub for it" "$(grep -c '^ *isCrossRepository$' lib/now.graphql)" 1
 p104=$(jq -c '.items[] | select(.number == 104)' "$out")
 check "pr no rollup, own ref" "$(jq -c '[.checks, .refs]' <<<"$p104")" '[null,[]]'
 check "prs file mode" "$(stat -c %a "$out" 2>/dev/null || stat -f %Lp "$out")" 600

@@ -62,7 +62,7 @@
           "repository": {
             "name": "shop"
           },
-          "headRefName": "fix/keys",
+          "headRefName": "fix/keys", "isCrossRepository": true,
           "baseRefName": "main",
           "changedFiles": 1,
           "bodyText": "",

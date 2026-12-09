@@ -13,6 +13,7 @@ query($q: String!, $after: String, $first: Int!) {
         author { login }
         repository { name }
         headRefName
+        isCrossRepository
         baseRefName
         changedFiles
         bodyText

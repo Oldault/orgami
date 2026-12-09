@@ -27,6 +27,8 @@ def nc_pr_item(redact):
      number: $p.number,
      url: $p.url,
      branch: $p.headRefName,
+     # A fork's branch is not in this repository: declare must never push to it.
+     cross_repo: ($p.isCrossRepository == true),
      base: $p.baseRefName,
      author: ($p.author.login? // "ghost"),
      created: $p.createdAt,
