@@ -134,11 +134,15 @@ in the reading's `errors`, and only its own count is missing.
 **near** lists what other work touches the paths you are changing (by default
 the branch's diff against its base plus staged, unstaged and untracked files; a
 renamed file counts under both names, a named directory counts its files). A
-piece of work appears once, in the strongest section: yours (stacked with your
-branch, or a pull request you wrote), same files, same zone, registries, ports
-and promotions, idle, usually changed with these paths, declared and not
-matched, then the trunk when it is red. On a trunk branch nothing is "yours" by
-being based on it. Registries are the hot files among your paths that are also
+piece of work appears once, in the strongest section: yours, same files, same
+zone, registries, ports and promotions, idle, usually changed with these paths,
+declared and not matched, then the trunk when it is red. Yours lists your own
+other work on the same files and your stack; the rest of your work is one count
+("and 6 more of yours, none on these files"), and your idle work is left out.
+On a trunk branch nothing is "yours" by being based on it. Same zone is the
+branch zone when both branches name one; otherwise the path zone, two
+directories deeper below a workspace or the two-directory default (a
+configured zone is used as it is). Registries are the hot files among your paths that are also
 open in other work; hot files that only co-change stay in the co-change
 section. Nothing found prints "nothing found in N open PRs and M branches",
 never "nobody else is here". When the PR search or the branch read failed it

@@ -6,7 +6,8 @@ Run `orgami near $ARGUMENTS` and summarise what it prints for the user.
 
 With no arguments it checks the files changed on the current branch against the
 open pull requests and branches pushed recently. Report, in this order and
-leaving out any part that is empty: your own work, other work
+leaving out any part that is empty: your own other work on the
+same files (two of your sessions on one file is a conflict too), other work
 on the same files, registries (hot files) also open elsewhere, ports and
 promotions touching these files, and whether the base trunk is red.
 

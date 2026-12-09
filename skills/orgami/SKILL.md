@@ -178,7 +178,8 @@ section; if `orgami now` says it is not set up, ask the user to run
 
 - **Before editing shared files and before opening a pull request**, run
   `orgami near` (MCP: `orgami_near`). It lists open pull requests and pushed
-  branches that touch the same files, registries (hot files) also open
+  branches that touch the same files (your own other sessions' included, under
+  "yours, same files"), registries (hot files) also open
   elsewhere, and a red base trunk. Overlap is a reason to tell the user and
   agree who goes first, not to stop.
 - **Before blaming your diff for a failing build**, read the trunk state in

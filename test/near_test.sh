@@ -200,13 +200,15 @@ has "header: what was searched and the reading's age" "$out" \
   "found in 11 open PRs and 1 branch pushed since 7 Dec 12:00, reading 3 min old."
 has "header: the limits" "$out" \
   "Unpushed work and neighbours in other repositories (callers of an API you change) are not searched."
-has "yours: my other PR" "$out" "  #303  Alice  feat/sav/base"
+has "yours: my PR on other files is one count" "$out" "and 1 more of yours, none on these files"
+hasnt "yours: my PR on other files is not a row" "$out" "#303"
+has "yours: the stack under its own heading" "$out" "yours, stacked"
 has "yours: the PR stacked on this branch" "$out" "  #304  Carol  feat/sav/tickets-ui  (stacked on this branch)"
 has "same files: the peer, with its shared file" "$out" \
   "  #301 draft  Carol  feat/sav/rbac  updated 2 h ago  api/sav/export.ts"
 has "same files: its URL" "$out" "        https://github.com/acme/shop/pull/301"
-has "same zone: the branch with no PR" "$out" "same zone api/sav, no shared file"
-has "same zone: its line" "$out" "  branch  Bob  fix/sav/csv  pushed 5 h ago, no PR  2 files in the zone"
+has "same zone: both branches name zone sav" "$out" "same zone sav, no shared file"
+has "same zone: its line" "$out" "  branch  Bob  fix/sav/csv  pushed 5 h ago, no PR  same branch zone"
 has "same zone: its compare URL" "$out" "https://github.com/acme/shop/compare/staging...fix%2Fsav%2Fcsv"
 has "registries: hot files on one line, never in same files" "$out" \
   "registries (hot files, changed by many): api/schema.ts, api/start.gen.ts are also open in #308 #309; whichever merges second rebases on them"
@@ -282,8 +284,10 @@ hasnt "near.jq on its own: no co-change when not given" "$direct" "usually chang
 run "$SHOP" --line
 check "line: one line from the labels" "$out" \
   "#301 Carol (export.ts) · BR fix/sav/csv Bob · REG: schema.ts, start.gen.ts in #308 #309 · READ 11:57"
-run "$SHOP" --line LICENSE.md
+run "$SHOP" --line --base main LICENSE.md
 check "line: nothing near says the label for none" "$out" "NONE · READ 11:57"
+run "$SHOP" --line LICENSE.md
+check "line: the branch zone holds whatever the paths" "$out" "#301 Carol · BR fix/sav/csv Bob · READ 11:57"
 
 run "$SHOP" --staged --json
 check "--staged: the index only" "$(jq -c .facts.paths <<<"$out")" '["api/sav/staged.ts"]'
@@ -517,6 +521,65 @@ decl=$(jqnear "$f2" text)
 has "declarations: an unmatched one is listed as quoted evidence" "$decl" "declared, not matched to any work (quoted, newest first)"
 has "declarations: quoted, with its link" "$decl" '  Carol, 9 Dec 11:16: "taking the export zone"  https://acme.slack.com/archives/C000TEST/p1'
 hasnt "declarations: never in the one line" "$(jqnear "$f2" line)" "export zone"
+
+# --- yours, branch zones, finer path zones ------------------------------------------------
+
+# Mine: #501 on my file, #512 on it towards dev, #502 and #503 elsewhere, #504
+# idle on my file, #505 idle elsewhere, #506 stacked on my branch. Others:
+# #507 two directories down the same app, #508 elsewhere in the same app,
+# #509 in another top directory, #510 in my branch zone in another app, #511
+# in another branch zone next to my file.
+yr=$(jq -nc '
+  def w($n; $a; $branch; $base; $files; $u):
+    {id: "pr:shop#\($n)", type: "pr", repo: "shop", number: $n, branch: $branch, base: $base, author: $a,
+     updated: $u, files: $files, url: "https://github.com/acme/shop/pull/\($n)"};
+  def w($n; $a; $branch; $base; $files): w($n; $a; $branch; $base; $files; "2026-12-09T11:00:00Z");
+  {version: 1, org: "acme", generated_epoch: 1796817500, window: {since: "2026-12-07T12:00:00Z"},
+   sources: {prs: {ok: true}}, trunks: [], hot: {},
+   work: [w(501; "alice"; "wip/a1"; "main"; ["apps/web/src/components/cart/a.tsx"]),
+          w(502; "alice"; "wip/a2"; "main"; ["docs/x.md"]),
+          w(503; "alice"; "wip/a3"; "main"; ["apps/api/y.ts"]),
+          w(504; "alice"; "wip/a4"; "main"; ["apps/web/src/components/cart/a.tsx"]; "2026-11-01T00:00:00Z"),
+          w(505; "alice"; "wip/a5"; "main"; ["docs/y.md"]; "2026-11-01T00:00:00Z"),
+          w(506; "carol"; "wip/up"; "feat/billing/mine"; ["apps/web/src/components/cart/c.tsx"]),
+          w(507; "bob"; "wip/bob"; "main"; ["apps/web/src/components/list/b.tsx"]),
+          w(508; "carol"; "wip/carol"; "main"; ["apps/web/src/lib/c.ts"]),
+          w(509; "carol"; "wip/tools"; "main"; ["tools/z.ts"]),
+          w(510; "bob"; "feat/billing/other"; "main"; ["apps/api/src/billing/x.ts"]),
+          w(511; "bob"; "feat/stock/other"; "main"; ["apps/web/src/components/cart/z.tsx"]),
+          w(512; "alice"; "wip/a6"; "dev"; ["apps/web/src/components/cart/a.tsx"])]}')
+echo "$yr" >"$tmp/yours.json"
+jqy() {
+  jq -n -r -L lib --slurpfile reading "$tmp/yours.json" --argjson facts "$1" \
+    --argjson cfg "{\"trunks\": [\"main\", \"dev\"], \"me\": \"alice\", \"zones\": ${3:-[]}}" \
+    --argjson people '[{"login": "alice", "name": "Alice"}, {"login": "bob", "name": "Bob"}]' \
+    --argjson workspaces null --argjson hot '[]' --argjson now "$NOW" --arg org acme --arg mode "$2" -f lib/near.jq
+}
+fy='{"repo": "shop", "branch": "feat/billing/mine", "base": "main", "paths": ["apps/web/src/components/cart/a.tsx"], "cochange": null}'
+yj=$(jqy "$fy" json)
+check "yours: my work on my files, and my stack" "$(jq -c '[.yours[] | [.number, (.shared | length), .relation]]' <<<"$yj")" \
+  '[[501,1,null],[512,1,null],[506,0,"stacked on this branch"]]'
+check "yours: the rest of mine is a count, idle work left out" "$(jq -c .yours_more <<<"$yj")" 2
+check "yours: idle work of mine on my file is in the idle line" "$(jq -c '[.idle[].number]' <<<"$yj")" '[504]'
+yt=$(jq -r .text <<<"$yj")
+has "yours: same files heading" "$yt" "yours, same files"
+has "yours: the shared file on the row" "$yt" "  #501  Alice  wip/a1  updated 1 h ago          apps/web/src/components/cart/a.tsx"
+has "yours: another base is said" "$yt" "updated 1 h ago, to dev"
+has "yours: the count line" "$yt" "and 2 more of yours, none on these files"
+for n in 502 503 505; do hasnt "yours: #$n is not a row" "$yt" "#$n"; done
+yh=$(jqy "$fy" hook)
+has "hook: my own same-file work" "$yh" "your other work on these files: #501 (a.tsx), #512 (a.tsx)"
+hasnt "hook: not the rest of mine" "$yh" "#502"
+has "alert: my own same-file work speaks alone" "$(jqy "$fy" alert)" "your other work on these files: #501 (a.tsx), #512 (a.tsx)"
+has "line: my own same-file work" "$(jqy "$fy" line)" "#501 Alice (a.tsx)"
+check "same zone: one branch zone decides, else the finer path zone" \
+  "$(jq -c '[.same_zone.work[] | [.number, .zone_by]]' <<<"$yj")" '[[507,"path"],[510,"branch"]]'
+check "same zone: the zones named" "$(jq -c .same_zone.zones <<<"$yj")" '["apps/web/src/components","billing"]'
+fp='{"repo": "shop", "branch": "wip/mine", "base": "main", "paths": ["apps/web/src/components/cart/a.tsx"], "cochange": null}'
+check "same zone: no branch zone of mine, so paths, two directories into the app" \
+  "$(jqy "$fp" json | jq -c '[.same_zone.work[].number]')" '[507,511]'
+check "same zone: a configured zone still wins" \
+  "$(jqy "$fp" json '[{"name": "web", "paths": ["apps/web/"]}]' | jq -c '[.same_zone.work[].number]')" '[507,508,511]'
 
 # --- standing on a trunk, sources that failed, registries only from my paths -----------
 

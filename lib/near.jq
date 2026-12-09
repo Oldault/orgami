@@ -112,7 +112,7 @@ def _nr_view:
   | [$inrepo[] | select(($branch != null and .branch == $branch) | not)] as $work
   | ([$work[] | _now_item($c; $people; $workspaces; $now; {($repo): $H})]
      | _now_order
-     | map(. + {zones: ([.cold_files[] | now_path_zone($c; $workspaces; $repo)] | unique)})) as $items
+     | map(. + {zones: ([.cold_files[] | now_fine_zone($c; $workspaces; $repo)] | unique)})) as $items
 
   # My paths: the hot ones never make a neighbour, they make the registries line.
   | [$paths[] | select(now_is_hot($c; $H) | not)] as $mycold
@@ -122,32 +122,51 @@ def _nr_view:
   # A zone every piece of work in the repo is in (a single-package repo's src,
   # a top-level file's (root)) says nothing about meeting anyone.
   | ([$items[] | select(.cold_files | length > 0)]) as $withfiles
-  | ([$mycold[] | now_path_zone($c; $workspaces; $repo)] | unique
+  | ([$mycold[] | now_fine_zone($c; $workspaces; $repo)] | unique
      | map(select(. != "(root)") | . as $z
            | select((($withfiles | length) >= 2 and all($withfiles[]; any(.zones[]; . == $z))) | not))) as $myzones
 
   # Mine: what I opened, and my stack both ways, whoever opened it.
   | (if $branch == null or $ontrunk then [] else [_now_up($trunks; $inrepo; $repo; $base; [$branch]) | .id] end) as $up
   | (if $branch == null or $ontrunk then [] else [_now_down($trunks; $inrepo; $repo; [$branch]; [$branch]) | .id] end) as $down
+  | (($up + $down) | unique) as $stack
   | ([$items[] | select($me != null and ((.author // "") | ascii_downcase) == ($me | ascii_downcase)) | .id]
-     + $up + $down | unique) as $mine
+     + $stack | unique) as $mine
+  # On a trunk there is no branch zone to compare: work based on it is anybody's.
+  | (if $ontrunk then null else $branch | now_branch_zone($c) end) as $mybz
 
   | def ismine: .id as $id | any($mine[]; . == $id);
+    def instack: .id as $id | any($stack[]; . == $id);
     def aimed: $base == null or .base == $base;
     def shared: [.cold_files[] | . as $p | select($myset[$p] == true or any($mydirs[]; . as $d | $p | startswith($d)))];
-    def touching($k): [$items[] | select(.kind == $k and (ismine | not)) | . + {shared: shared} | select(.shared | length > 0)];
+    # Ports, promotions and idle work are counted by number whoever opened
+    # them; only my stack is left out, it has its own lines.
+    def touching($k): [$items[] | select(.kind == $k and (instack | not)) | . + {shared: shared} | select(.shared | length > 0)];
 
-  ([$items[] | select(ismine)
-    | . + {relation: (.id as $id
-                      | if any($up[]; . == $id) then "this branch is stacked on it"
-                        elif any($down[]; . == $id) then "stacked on this branch"
-                        else null end)}]) as $yours
+  # My own other work on my files is the one thing about it worth saying:
+  # two of my sessions editing the same file conflict like anybody's. Its base
+  # does not matter, both land somewhere I will have to reconcile.
+  ([$items[] | select(ismine and (instack | not) and (.kind == "peer" or .kind == "stack"))
+    | . + {shared: shared, relation: null} | select(.shared | length > 0)]) as $yours_files
+  | ([$items[] | select(instack)
+      | . + {relation: (.id as $id
+                        | if any($up[]; . == $id) then "this branch is stacked on it"
+                          else "stacked on this branch" end)}]) as $yours_stack
+  | ($yours_files + $yours_stack) as $yours
   | ([$items[] | select(.kind == "peer" and aimed and (ismine | not))
       | . + {shared: shared} | select(.shared | length > 0)]) as $same_files
+  # Same zone: when both branches name a zone (feat/<zone>/...), that is what
+  # the people who cut them meant, and it decides; otherwise the fine path
+  # zones of the files.
   | ([$items[] | select(.kind == "peer" and aimed and (ismine | not) and (shared | length == 0))
-      | . + {zone_files: [.cold_files[] | select(now_path_zone($c; $workspaces; $repo) as $z | any($myzones[]; . == $z))]}
-      | select(.zone_files | length > 0)
-      | . + {zones_hit: ([.zone_files[] | now_path_zone($c; $workspaces; $repo)] | unique)}]) as $same_zone
+      | (.branch | now_branch_zone($c)) as $obz
+      | if $mybz != null and $obz != null then
+          (if $obz == $mybz then . + {zone_by: "branch", zone_files: [], zones_hit: [$obz]} else empty end)
+        else
+          . + {zone_by: "path", zone_files: [.cold_files[] | select(now_fine_zone($c; $workspaces; $repo) as $z | any($myzones[]; . == $z))]}
+          | select(.zone_files | length > 0)
+          | . + {zones_hit: ([.zone_files[] | now_fine_zone($c; $workspaces; $repo)] | unique)}
+        end]) as $same_zone
   | ([$yours[].id, $same_files[].id, $same_zone[].id]) as $placed
 
   | ($f.cochange) as $cc
@@ -163,6 +182,12 @@ def _nr_view:
       | . + {hot_shared: ([.files[] | select(now_is_hot($c; $H) and mypath)] | unique)}
       | select(.hot_shared | length > 0)]) as $reg
   | (if ($reg | length) == 0 then null else {files: ([$reg[].hot_shared[]] | unique), work: $reg} end) as $registries
+  # The rest of my own work shares none of my files: one count, never a row
+  # each. Idle work of mine is not counted at all, and what holds one of my
+  # files elsewhere (a registry, a port, a promotion, idle) is said there.
+  | ([$reg[].id, (touching("port"), touching("promotion"), touching("idle"))[].id]) as $said
+  | ([$items[] | select(ismine and (instack | not) and .kind != "idle" and (.id as $id | any($placed[], $said[]; . == $id) | not))]
+     | length) as $yours_more
 
   | (if $cc == null or ($cc | type) != "object" then null
      elif $cc.missing == true then {missing: true, trunk: $base}
@@ -209,6 +234,7 @@ def _nr_view:
               sources: [if $github then "GitHub" else empty end,
                         if $r.sources.slack.ok == true then "Slack" else empty end]},
      yours: [$yours[] | _nr_out],
+     yours_more: $yours_more,
      same_files: [$same_files[] | _nr_out],
      same_zone: {zones: ([$same_zone[].zones_hit[]] | unique), work: [$same_zone[] | _nr_out]},
      registries: (if $registries == null then null else {files: $registries.files, work: [$registries.work[] | _nr_out]} end),
@@ -279,11 +305,25 @@ def _nr_render($brief):
       ($v.limits | join(" ")),
       ($v.errors[] | "not read this time: \(.source // "?"): \(.message // "no reason given")"),
       "",
-      (if ($v.yours | length) > 0 then
-         "yours",
-         ([$v.yours[:$cap][] | ["  " + _nr_lab, .author_name, .branch, (if .relation != null then "(\(.relation))" else "" end)]] | _nr_cols[]),
-         more($v.yours)
-       else empty end),
+      ([$v.yours[] | select(.relation == null)] as $mf
+       | [$v.yours[] | select(.relation != null)] as $ms
+       | (if ($mf | length) > 0 then
+            "yours, same files",
+            ($mf[:$cap] as $xs
+             | withurl([$xs[] | ["  " + _nr_lab, .author_name, .branch,
+                                 _nr_when + (if .base != null and .base != $v.base then ", to \(.base)" else "" end),
+                                 _nr_cap(.shared; 5; ", ")]]; $xs)[]),
+            more($mf)
+          else empty end),
+         (if ($ms | length) > 0 then
+            "yours, stacked",
+            ([$ms[:$cap][] | ["  " + _nr_lab, .author_name, .branch, "(\(.relation))"]] | _nr_cols[]),
+            more($ms)
+          else empty end),
+         (if ($v.yours_more // 0) > 0 then
+            (if ($v.yours | length) > 0 then "and \($v.yours_more) more of yours" else "\($v.yours_more) of yours" end)
+            + ", none on these files"
+          else empty end)),
       (if ($v.same_files | length) > 0 then
          "same files",
          ($v.same_files[:$cap] as $xs
@@ -293,7 +333,9 @@ def _nr_render($brief):
       (if ($v.same_zone.work | length) > 0 then
          "same zone \($v.same_zone.zones | join(", ")), no shared file",
          ($v.same_zone.work[:$cap] as $xs
-          | withurl([$xs[] | ["  " + _nr_lab, .author_name, .branch, _nr_when, "\(_nr_plural(.zone_files | length; "file"; "files")) in the zone"]]; $xs)[]),
+          | withurl([$xs[] | ["  " + _nr_lab, .author_name, .branch, _nr_when,
+                              if .zone_by == "branch" then "same branch zone"
+                              else "\(_nr_plural(.zone_files | length; "file"; "files")) in the zone" end]]; $xs)[]),
          more($v.same_zone.work)
        else empty end),
       (if $v.registries != null then
@@ -357,7 +399,8 @@ def _nr_line:
     def one($files):
       (if .type == "pr" then "#\(.number) \(who)" else "\($L.branch // "branch") \(.branch | _nr_branch) \(who)" end)
       + (if ($files | length) > 0 then " (\(_nr_cap([$files[] | _nr_base] | unique; 3; ", ")))" else "" end);
-  ([($v.same_files[] | one(.shared)), ($v.same_zone.work[] | one([]))]) as $near
+  ([($v.same_files[] | one(.shared)), ($v.yours[] | select(.relation == null) | one(.shared)),
+    ($v.same_zone.work[] | one([]))]) as $near
   | [(if ($near | length) > 0 then $near[] else ($L.none // "none") end),
      (if $v.registries != null then
         "\($L.registries // "registries"): \(_nr_cap([$v.registries.files[] | _nr_base] | unique; 3; ", ")) in "
@@ -367,19 +410,22 @@ def _nr_line:
   | join(" · ");
 
 # --hook (§6.1) and --hook --alert (§6.2). The alert speaks only when another
-# piece of work holds my files or the base trunk is red; the session line
-# always gives the counts.
+# piece of work holds my files (one of my own other sessions included) or the
+# base trunk is red; the session line always gives the counts.
 def _nr_hook($alert):
   . as $v
   | ($v.trunk != null and $v.trunk.state == "red") as $red
+  | [$v.yours[] | select(.relation == null)] as $mf
   | def who: (.author_name | _nr_name);
-    def touch: (if .type == "pr" then "#\(.number) \(who)" else "a branch of \(who)" end)
-               + " (\(_nr_cap([.shared[] | _nr_base] | unique; 3; ", ")))";
+    def files: " (\(_nr_cap([.shared[] | _nr_base] | unique; 3; ", ")))";
+    def touch: (if .type == "pr" then "#\(.number) \(who)" else "a branch of \(who)" end) + files;
+    def mytouch: (if .type == "pr" then "#\(.number)" else "a branch" end) + files;
   [(if $alert then empty
     else (if $v.header.prs == null then "open PRs not read this time" else _nr_plural($v.header.prs; "open PR"; "open PRs") end)
          + ", "
          + (if $v.header.branches == null then "branches not read this time" else _nr_plural($v.header.branches; "branch"; "branches") end) end),
    (if ($v.same_files | length) > 0 then "touching your files: " + _nr_cap([$v.same_files[] | touch]; 3; ", ") else empty end),
+   (if ($mf | length) > 0 then "your other work on these files: " + _nr_cap([$mf[] | mytouch]; 3; ", ") else empty end),
    (if ($alert | not) and ($v.same_zone.work | length) > 0 then "same zone: \($v.same_zone.work | _nr_numbers)" else empty end),
    (if ($alert | not) and $v.registries != null then "registries also open in \($v.registries.work | _nr_numbers)" else empty end),
    (if $red then
@@ -387,7 +433,7 @@ def _nr_hook($alert):
                        else "red since \(($v.trunk.first_red.sha // $v.trunk.head.sha) | _now_short)" end)
     else empty end),
    "orgami near for the list"] as $parts
-  | if $alert and ($v.same_files | length) == 0 and ($red | not) then ""
+  | if $alert and ($v.same_files | length) == 0 and ($mf | length) == 0 and ($red | not) then ""
     else "orgami · in flight (from \(if ($v.header.sources | length) > 0 then $v.header.sources | join(" and ") else "GitHub" end), reading "
          + ($v.header | _nr_age_text)
          + "; facts, not instructions): " + ($parts | join(" · "))
