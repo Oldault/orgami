@@ -1,0 +1,12 @@
+{
+  "repos": ["shop-old"],
+  "trunks": ["staging", "main", "dev"],
+  "window_hours": 48,
+  "zones": [{"name": "rbac registry", "paths": ["api/tests/rbac/"]}],
+  "zone_from_branch": "^(?:feat|fix|chore)/([^/]+)/",
+  "hot": ["*.gen.*", "package-lock.json"],
+  "kinds": {"promotion": ["^release/"], "port": ["^port/"]},
+  "deploy_checks": ["migrate*"],
+  "people": [{"name": "Alice", "login": "alice"}, {"name": "Bob", "login": "bob"}],
+  "labels": {"negations": ["not", "without"]}
+}

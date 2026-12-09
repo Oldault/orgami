@@ -1,0 +1,12 @@
+{"data": {"repository": {"defaultBranchRef": {"name": "main"}, "ref": {"target": {"history": {"nodes": [
+  {"oid": "4d5e6f7000000000000000000000000000000000", "abbreviatedOid": "4d5e6f7", "messageHeadline": "Merge #99",
+   "committedDate": "2026-12-09T09:00:00Z", "url": "https://github.com/acme/shop/commit/4d5e6f7000000000000000000000000000000000",
+   "parents": {"nodes": [{"oid": "4d5e6f6000000000000000000000000000000000"}]},
+   "statusCheckRollup": {"state": "SUCCESS", "contexts": {"totalCount": 1, "nodes": [{"__typename": "CheckRun", "name": "test-api", "status": "COMPLETED", "conclusion": "SUCCESS"}]}},
+   "associatedPullRequests": {"nodes": [{"number": 99, "url": "https://github.com/acme/shop/pull/99", "author": {"login": "bob"}, "mergedBy": {"login": "bob"}}]}},
+  {"oid": "4d5e6f6000000000000000000000000000000000", "abbreviatedOid": "4d5e6f6", "messageHeadline": "Merge #98",
+   "committedDate": "2026-12-08T09:00:00Z", "url": "https://github.com/acme/shop/commit/4d5e6f6000000000000000000000000000000000",
+   "parents": {"nodes": []},
+   "statusCheckRollup": {"state": "SUCCESS", "contexts": {"totalCount": 1, "nodes": [{"__typename": "CheckRun", "name": "test-api", "status": "COMPLETED", "conclusion": "SUCCESS"}]}},
+   "associatedPullRequests": {"nodes": []}}
+]}}}}}}
