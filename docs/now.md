@@ -23,7 +23,8 @@ new hook output and no new tab.
 One refresh writes one dated file, `cache/now/now.json`. Every view prints the
 reading's age first. The cache is under the company directory, mode 700 with
 files 600, and is never in `map/`: it expires in minutes, it quotes people, and
-`publish` does not carry it.
+`publish` does not carry it unless `now.publish` is set (see [the Now
+tab](#the-now-tab)).
 
 A reading older than `max_age_minutes` (10) is still printed, says how old it is,
 and starts a detached refresh. There is no daemon: a refresh runs when you ask
@@ -176,10 +177,23 @@ message is shown with its author and date.
 ## The Now tab
 
 `orgami web` draws a Now tab in `map/orgami.html` when `now` is set up and a
-reading exists; with none it names the command that makes one. The page stays on
-the machine: `orgami doc` never includes the tab, and `publish` includes it only
-when the config sets `now.publish` to true. People's words are drawn as text, and
-the same reading gives the same bytes whatever the clock says.
+reading exists; with none it names the command that makes one. People's words are
+drawn as text, and the same reading gives the same bytes whatever the clock says.
+
+The page `orgami web` writes holds the reading, PR titles and Slack text
+included, so it is for the machine it was drawn on, not for sharing by hand.
+`orgami doc` never includes the tab. `publish` never copies the local page: it
+renders its own copy, without the tab unless the config sets `now.publish` to
+true. There is no flag for that yet; set it by hand:
+
+```bash
+c=~/.orgami/<company>/config.json   # $ORGAMI_HOME/<company> when it is set
+jq '.now.publish = true' "$c" >"$c.tmp" && mv "$c.tmp" "$c"
+```
+
+It is a per-machine setting, not a team key: a team file carrying `publish` is
+refused, and `orgami now --setup --from <file>` rebuilds `now` from the team keys
+and drops it, so set it again after a re-import.
 
 ## Limits
 
