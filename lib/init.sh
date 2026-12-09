@@ -2,8 +2,8 @@
 # orgami init / use / list — one directory per company.
 
 INIT_USAGE='orgami init <company> --org <github-org> [--docs-repo <url> | --no-docs]
-              [--docs-path <dir>] [--exclude <regex,...>] [--model <model>]
-              [--daily] [--daily-at HH:MM]'
+              [--docs-path <dir>] [--exclude <regex,...>] [--include <repo,...>]
+              [--model <model>] [--daily] [--daily-at HH:MM]'
 
 # init_check_org <org> — can the current gh token read this organization? Each
 # way it cannot gets its own next step, because "check gh auth status" is no help
@@ -50,7 +50,7 @@ exclude_bad() {
 }
 
 cmd_init() {
-  local company="" org="" docs_repo="" docs_path="orgami" exclude="" model=""
+  local company="" org="" docs_repo="" docs_path="orgami" exclude="" include="" model=""
   local daily=false daily_at="08:00"
   case ${1:-} in
     -h | --help) printf 'usage: %s\n' "$INIT_USAGE"; return 0 ;;
@@ -67,6 +67,9 @@ cmd_init() {
       --exclude)
         need_arg "$1" $# "--exclude wants patterns, e.g. --exclude 'archived-,-sandbox'"
         exclude=$2; shift 2 ;;
+      --include)
+        need_arg "$1" $# "--include wants repository names, e.g. --include shop,shop-api"
+        include=$2; shift 2 ;;
       --model) need_arg "$1" $#; model=$2; shift 2 ;;
       --daily) daily=true; shift ;;
       --no-daily) daily=false; shift ;;
@@ -94,6 +97,17 @@ cmd_init() {
   [[ -z $bad ]] ||
     die "--exclude ${bad%%$'\n'*} is not a regular expression — patterns are regexes matched against repo names, e.g. --exclude '-infra\$,^archived-'"
 
+  # A team in a large organization may only ever want its own repository
+  # mapped; scan already honours .include. Names, not patterns: each one is
+  # checked here, before anything reaches GitHub.
+  local include_json="[]" r
+  [[ -z $include ]] ||
+    include_json=$(jq -Rc 'split(",") | map(gsub("^\\s+|\\s+$"; "")) | map(select(. != ""))' <<<"$include")
+  while IFS= read -r r; do
+    valid_gh_name "$r" repo ||
+      die "--include '$r' is not a repository name — letters, digits, '.', '_' and '-', comma-separated"
+  done < <(jq -r '.[]' <<<"$include_json")
+
   need gh
   init_check_org "$org"
 
@@ -110,10 +124,11 @@ cmd_init() {
     --argjson daily "$daily" \
     --arg daily_at "$daily_at" \
     --argjson exclude "$exclude_json" \
+    --argjson include "$include_json" \
     --arg model "${model:-claude-sonnet-5}" \
     '{company: $company, org: $org, docs_repo: $docs_repo, docs_path: $docs_path,
       daily: $daily, daily_at: $daily_at,
-      exclude: $exclude, include: [], report_model: $model}' \
+      exclude: $exclude, include: $include, report_model: $model}' \
     >"$dir/config.json.tmp"
   mv "$dir/config.json.tmp" "$dir/config.json"
 
