@@ -48,6 +48,10 @@ now=${ORGAMI_NOW_EPOCH:-}
 # about its neighbour once, short enough that it hears again on its next pass.
 quiet=900
 state=${XDG_STATE_HOME:-$HOME/.local/state}/orgami/near
+# The markers are per session: the state directory is shared by every session
+# on the machine, and a second agent working beside the first has heard none
+# of what the first was told.
+session=$(jq -r '.session_id // empty | strings' <<<"$input" 2>/dev/null) || session=""
 
 # What to ask near, one NUL-separated pair per call: the mode (staged, all or
 # a file path) and the directory to ask it in.
@@ -56,8 +60,13 @@ state=${XDG_STATE_HOME:-$HOME/.local/state}/orgami/near
 # commands agents write: parts separated by &&, ||, ;, | and newlines, quotes
 # kept whole, so `git commit -m "a && b"` is one part. `cd <dir>` moves the
 # directory the next parts run in; `git [-C dir] [-c k=v] commit` asks about
-# the index, or about everything for `commit -a`, whose files are not staged
-# yet; `git push` and `gh pr create` ask about the whole branch.
+# the index; `git push` and `gh pr create` ask about the whole branch.
+#
+# This runs before the command does, so the index is the one before it. A
+# commit asks about everything instead when what it records is not staged yet:
+# `commit -a`, a commit with pathspecs, and a commit after a `git add`, `rm`
+# or `mv` in the same command, which is how agents usually commit. Everything
+# is the branch, the working tree and untracked files, so it covers them.
 plan=$(mktemp 2>/dev/null) || exit 0
 out=$(mktemp 2>/dev/null) || { rm -f "$plan"; exit 0; }
 trap 'rm -f "$plan" "$out"' EXIT
@@ -97,10 +106,29 @@ jq -j --arg home "${HOME:-}" '
   # takes the rest as its value (-am "x" is -a; -ma is the message "a").
   def commits_all:
     any(.[]; . == "--all" or (test("^-[A-Za-z]+$") and (.[1:] | sub("[mFcCtuS].*$"; "") | contains("a"))));
+  # commit arguments that name paths: a word that is no option and no
+  # value of an option, anything after --, or --pathspec-from-file. A short
+  # cluster ending in m, F, c, C or t takes the next word as its value.
+  def commit_paths:
+    reduce .[] as $x ({skip: false, paths: false, dd: false};
+      if .paths then .
+      elif .dd then .paths = true
+      elif .skip then .skip = false
+      elif $x == "--" then .dd = true
+      elif ($x | startswith("--pathspec-from-file")) then .paths = true
+      elif ($x | startswith("--")) then
+        (if ($x | contains("=")) then .
+         elif any(("--message", "--file", "--reuse-message", "--reedit-message", "--author", "--date",
+                   "--template", "--cleanup", "--trailer", "--fixup", "--squash"); . == $x) then .skip = true
+         else . end)
+      elif ($x | startswith("-")) and ($x | length) > 1 then
+        (if ($x[1:] | sub("^[^mFcCtuS]*"; "") | test("^[mFcCt]$")) then .skip = true else . end)
+      else .paths = true end)
+    | .paths;
   if .tool_name == "Bash" then
     (.cwd // empty | strings) as $cwd
     | (.tool_input.command // empty | strings | split_command)
-    | reduce .[] as $p ({dir: $cwd, out: []};
+    | reduce .[] as $p ({dir: $cwd, out: [], added: false};
         ($p | bare) as $w
         | if ($w | length) == 0 then .
           elif $w[0] == "cd" then
@@ -111,7 +139,9 @@ jq -j --arg home "${HOME:-}" '
             .dir as $d
             | ($w | git_globals($d)) as $g
             | if ($g.a | length) == 0 then .
-              elif $g.a[0] == "commit" then .out += [{mode: (if ($g.a[1:] | commits_all) then "all" else "staged" end), dir: $g.d}]
+              elif any(("add", "stage", "rm", "mv"); . == $g.a[0]) then .added = true
+              elif $g.a[0] == "commit" then
+                .out += [{mode: (if .added or ($g.a[1:] | commits_all or commit_paths) then "all" else "staged" end), dir: $g.d}]
               elif $g.a[0] == "push" then .out += [{mode: "all", dir: $g.d}]
               else . end
           elif $w[0] == "gh" and ($w[1:3] == ["pr", "create"]) then .out += [{mode: "all", dir: .dir}]
@@ -178,7 +208,7 @@ while IFS= read -r -d '' mode && IFS= read -r -d '' dir; do
     staged) args+=(--staged) ;;
     all) ;;
     *)
-      k=$(key "file:$mode") || continue
+      k=$(key "file:$session:$mode") || continue
       [[ -n $k ]] || continue
       recent "file-$k" && continue
       args+=(--file "$mode")
@@ -197,8 +227,11 @@ while IFS= read -r -d '' mode && IFS= read -r -d '' dir; do
 done <"$plan"
 [[ -n $said ]] || exit 0
 
-# The same words again within the window tell the agent nothing new.
-k=$(key "said:$said") || exit 0
+# The same words again within the window tell the agent nothing new. The
+# reading's age is left out of the comparison: it changes every minute, and
+# "3 min old" then "5 min old" is still the same news.
+same=$(sed -E 's/reading ([0-9]+ (min|h|d) old|under a minute old|of unknown age)/reading/g' <<<"$said" 2>/dev/null) || same=$said
+k=$(key "said:$session:$same") || exit 0
 [[ -n $k ]] || exit 0
 recent "said-$k" && exit 0
 

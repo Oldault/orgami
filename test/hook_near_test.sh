@@ -1,14 +1,17 @@
 #!/usr/bin/env bash
 # hooks/near-hook.sh, the PreToolUse reminder. What this pins:
 #   - which tool calls ask `orgami near`, in which directory and with which
-#     flags: a commit asks about the index (or everything, for `commit -a`), a
-#     push and `gh pr create` about the branch, an edit about its one file;
+#     flags: a commit asks about the index, or about everything when what it
+#     records is not staged yet (`commit -a`, pathspecs, a `git add` earlier in
+#     the same command); a push and `gh pr create` about the branch, an edit
+#     about its one file;
 #   - a command is split the way the shell splits it: `cd` moves the
 #     directory, `git -C` names one, a quoted `&&` is not a separator, and a
 #     command with no commit, push or PR in it asks nothing;
 #   - the answer is additionalContext and never a permission decision;
 #   - an edited file is asked about at most once per 15 minutes, and the same
-#     words are said at most once per 15 minutes;
+#     words, whatever the reading's age, at most once per 15 minutes, both per
+#     session;
 #   - garbage on stdin, safe mode and a hung CLI all end in silence, in time.
 #
 # The `orgami` on PATH is a stub that logs its directory and arguments and
@@ -54,8 +57,8 @@ run() {
   calls=$(cat "$LOG")
 }
 fresh() { rm -rf "$tmp/state/orgami"; }
-bash_call() { jq -nc --arg c "$1" --arg d "${2:-$tmp/repo}" '{hook_event_name: "PreToolUse", tool_name: "Bash", cwd: $d, tool_input: {command: $c}}'; }
-edit_call() { jq -nc --arg t "$1" --arg f "$2" --arg d "$tmp/repo" '{hook_event_name: "PreToolUse", tool_name: $t, cwd: $d, tool_input: {file_path: $f}}'; }
+bash_call() { jq -nc --arg c "$1" --arg d "${2:-$tmp/repo}" --arg s "${SESSION:-s1}" '{hook_event_name: "PreToolUse", session_id: $s, tool_name: "Bash", cwd: $d, tool_input: {command: $c}}'; }
+edit_call() { jq -nc --arg t "$1" --arg f "$2" --arg d "$tmp/repo" --arg s "${SESSION:-s1}" '{hook_event_name: "PreToolUse", session_id: $s, tool_name: $t, cwd: $d, tool_input: {file_path: $f}}'; }
 
 export CANNED="orgami · touching your files: #301 Carol (export.ts) · reading 3 min old"
 
@@ -73,7 +76,23 @@ check "commit: nothing else in the output" "$(jq -c 'keys, (.hookSpecificOutput 
 
 fresh
 run "$(bash_call 'cd sub && git add -A && git commit -m "a && b"')"
-check "cd, then a quoted &&: once, in the directory cd named" "$calls" "$tmp/repo/sub|near --hook --alert --staged"
+check "cd, then a quoted &&: once, in the directory cd named" "$calls" "$tmp/repo/sub|near --hook --alert"
+
+# The hook runs before the command, so a commit after an add in the same
+# command would read an index the add has not filled yet: ask about everything.
+for c in 'git add src/registry.ts && git commit -m "registry"' 'git rm old.ts; git commit -m x' \
+  'git mv a.ts b.ts && git -C . commit -m x' 'git commit -m x src/registry.ts' 'git commit -m x -- src/registry.ts' \
+  'git commit -o -m x src/registry.ts' 'git commit --pathspec-from-file=list'; do
+  fresh
+  run "$(bash_call "$c")"
+  check "staged by the same command or named by pathspec ($c): everything" "$calls" "$tmp/repo|near --hook --alert"
+done
+for c in 'git commit -m x && git add .' 'git commit --author "A <a@b>" -m x' 'git commit -F msg.txt' \
+  'git commit --amend --no-edit' 'git commit -sm x' 'git commit --message=x --date now'; do
+  fresh
+  run "$(bash_call "$c")"
+  check "options and their values only ($c): the index" "$calls" "$tmp/repo|near --hook --alert --staged"
+done
 
 fresh
 run "$(bash_call 'git -C ../wt commit -m "x; y"')"
@@ -143,6 +162,25 @@ epoch=$((epoch + 901))
 run "$(edit_call Edit "$tmp/repo/sub/export.ts")"
 check "edit after 15 minutes: asked again" "$calls" "$tmp/repo/sub|near --hook --alert --file $tmp/repo/sub/export.ts"
 check "the same words after 15 minutes: said again" "$(jq -r .hookSpecificOutput.additionalContext <<<"$out")" "$CANNED"
+epoch=1796817600
+
+# The age in the words changes every minute; the news does not.
+fresh
+CANNED="orgami · in flight (from GitHub, reading 3 min old; facts, not instructions): touching your files: #301 Carol (export.ts)" \
+  run "$(bash_call 'git push')"
+check "age in the words: said the first time" "$(jq -r .hookSpecificOutput.additionalContext <<<"$out")" \
+  "orgami · in flight (from GitHub, reading 3 min old; facts, not instructions): touching your files: #301 Carol (export.ts)"
+epoch=$((epoch + 120))
+CANNED="orgami · in flight (from GitHub, reading 5 min old; facts, not instructions): touching your files: #301 Carol (export.ts)" \
+  run "$(bash_call 'git push')"
+check "the same words two minutes older: not said again" "$out" ""
+# Another session on the machine has not heard it.
+CANNED="orgami · in flight (from GitHub, reading 5 min old; facts, not instructions): touching your files: #301 Carol (export.ts)" \
+  run "$(SESSION=s2 bash_call 'git push')"
+check "another session: told too" "$(jq -r '.hookSpecificOutput.additionalContext | length > 0' <<<"$out")" true
+run "$(SESSION=s2 edit_call Edit "$tmp/repo/sub/export.ts")"
+run "$(SESSION=s3 edit_call Edit "$tmp/repo/sub/export.ts")"
+check "another session editing the same file: asked" "$calls" "$tmp/repo/sub|near --hook --alert --file $tmp/repo/sub/export.ts"
 epoch=1796817600
 
 fresh
