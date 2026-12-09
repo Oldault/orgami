@@ -15,6 +15,12 @@
 
 WEB_DIR="$ROOT/lib/web"
 
+# The present-tense reading reaches the page only when a caller asks on the
+# line that calls web_render (`WEB_WITH_NOW=1 web_render`). A value exported
+# from the shell does not count, or `orgami doc` would write it into the page
+# that gets committed.
+unset WEB_WITH_NOW
+
 # --- what a view may read -----------------------------------------------------
 #
 # jq cannot open a file by path, so a view's .jq cannot go and read what it
@@ -136,6 +142,17 @@ web_sources() {
   local costs_json
   if [[ ${WEB_OMIT_COSTS:-0} == 1 ]]; then costs_json=/dev/null
   else costs_json=$(web_json_or_null "$DIR/map/costs.json"); fi
+  # The present-tense reading (cache/now/) is the opposite case: never part of
+  # the map, so it is read only when asked for. `orgami web` asks; `orgami
+  # doc`, which writes the page that gets committed, never does; `publish` asks
+  # only when the org set now.publish. Without the flag there is no `now` key at
+  # all, and lib/web/80-now.jq draws no tab.
+  local with_now=false now_json=/dev/null now_people=/dev/null
+  if [[ ${WEB_WITH_NOW:-0} == 1 ]]; then
+    with_now=true
+    now_json=$(web_json_or_null "$DIR/cache/now/now.json")
+    now_people=$(web_json_or_null "$DIR/cache/now/people.json")
+  fi
 
   web_notes >"$notes"
   web_weeks >"$weeks"
@@ -188,6 +205,9 @@ web_sources() {
     --slurpfile runbooks "$runbooks" \
     --slurpfile reports "$reports" \
     --slurpfile daily "$daily" \
+    --argjson with_now "$with_now" \
+    --slurpfile now_reading "$now_json" \
+    --slurpfile now_people "$now_people" \
     '{config: ($config[0] // null),
       map: {graph: ($graph[0] // null),
             repos: ($repos[0] // null),
@@ -210,7 +230,9 @@ web_sources() {
       playbooks: ($playbooks[0] // []),
       runbooks: ($runbooks[0] // []),
       reports: ($reports[0] // []),
-      daily: ($daily[0] // [])}'
+      daily: ($daily[0] // [])}
+     + (if $with_now then {now: {reading: ($now_reading[0] // null), people: ($now_people[0] // null)}}
+        else {} end)'
 
   rm -f "$notes" "$weeks" "$days" "$pages" "$decisions" "$playbooks" "$runbooks" "$reports" "$daily"
 }
@@ -338,7 +360,8 @@ HTMLTAIL
   mv "$tmp" "$out"
 }
 
-# orgami web [--open] — render the page. stdout is the path and nothing else.
+# orgami web [--open] — render the page, with the Now tab when `orgami now` is
+# set up. stdout is the path and nothing else.
 cmd_web() {
   load_company
   local open=0
@@ -348,7 +371,9 @@ cmd_web() {
       *) die "unknown flag: $1" ;;
     esac
   done
-  web_render
+  # The one caller that asks for the present-tense reading: this page stays on
+  # the machine. lib/web/80-now.jq still draws nothing when now is not set up.
+  WEB_WITH_NOW=1 web_render
   local out="$DIR/map/orgami.html"
   echo "$out"
   if [[ $open == 1 ]]; then
