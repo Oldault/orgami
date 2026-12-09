@@ -1,0 +1,5 @@
+{"data": {
+  "p0": {"pullRequest": {"state": "MERGED", "mergedAt": "2026-12-08T10:00:00Z", "headRefName": "feat/cart/round", "author": {"login": "carol"}}},
+  "p1": {"pullRequest": {"state": "OPEN", "mergedAt": null, "headRefName": "feat/sav/export-2", "author": {"login": "alice"}}},
+  "p2": {"pullRequest": {"state": "OPEN", "mergedAt": null, "headRefName": "fix/csv", "author": {"login": "bob"}}}
+}}

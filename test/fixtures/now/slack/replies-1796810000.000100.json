@@ -1,0 +1,10 @@
+{
+  "ok": true,
+  "messages": [
+    {"type": "message", "user": "U000A", "ts": "1796810000.000100", "text": "the parent, repeated: branch `not/a/reply`"},
+    {"type": "message", "user": "U000A", "ts": "1796814000.000100",
+     "text": "also on branch `feat/sav/export-2`, opened <https://github.com/acme/shop-old/pull/102|#102>"},
+    {"type": "message", "user": "U000B", "ts": "1796815000.000200",
+     "text": "ok, my branch is not touching it; see https://github.com/other/thing/pull/7"}
+  ]
+}

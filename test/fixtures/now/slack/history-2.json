@@ -1,0 +1,10 @@
+{
+  "ok": true,
+  "has_more": false,
+  "messages": [
+    {"type": "message", "user": "U000B", "ts": "1796690000.000700",
+     "user_profile": {"real_name": "Bob Doe"},
+     "reply_count": 1, "latest_reply": "1796816000.000100",
+     "text": "branch: `fix/sav/csv`\nzone: `web/` except `web/src/legacy/`"}
+  ]
+}
