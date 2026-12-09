@@ -339,6 +339,7 @@ case $cmd in
     ;;
   now | near | where | declare | threads)
     # Each lib sources what it needs, so a hook calling `near` pays for no more.
+    # shellcheck source=/dev/null
     source "$ROOT/lib/$cmd.sh"
     "cmd_$cmd" "$@"
     ;;
