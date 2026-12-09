@@ -167,6 +167,22 @@ check "rebuild head" "$(jq -r .head "$meta")" "$r1"
 check "rebuild commits" "$(jq .commits "$meta")" 15
 check "rebuild drops old head" "$(grep -c "^$n2" "$tsv" || true)" 0
 
+# --- Scratch: beside the cache, swept once stale --------------------------------
+# A deadline kill leaves a build's scratch behind, the raw log with every
+# author's email in it; nothing goes to TMPDIR, and the next run sweeps what
+# is over an hour old without touching a build that may still be running.
+sweep="$tmp/sweep"
+mkdir -p "$sweep" "$tmp/sys"
+: >"$sweep/.log.stale"
+: >"$sweep/.log.live"
+touch -d "@$(($(date +%s) - 7200))" "$sweep/.log.stale"
+TMPDIR=$tmp/sys now_log_update "$CO" shop main "$sweep"
+check "sweep stale" "$([[ -e $sweep/.log.stale ]] && echo kept || echo gone)" gone
+check "sweep keeps recent" "$([[ -e $sweep/.log.live ]] && echo kept || echo gone)" kept
+check "sweep leaves no scratch" "$(find "$sweep" -name '.log.*' ! -name '.log.live' | wc -l | tr -d ' ')" 0
+check "nothing in TMPDIR" "$(find "$tmp/sys" -type f | wc -l | tr -d ' ')" 0
+check "sweep build" "$(jq -r .head "$sweep/log-shop-main.meta.json")" "$r1"
+
 # --- Extend a log past the pipe buffer, at the cap, under errexit --------------
 # A kept log far larger than 64KB, a cap below its size and one new commit on
 # the trunk. The bound must read to the end: if it quit at the cap, the writer

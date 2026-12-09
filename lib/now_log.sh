@@ -27,7 +27,9 @@ now_log_file() {
 # backslash; it cannot sit in a tab-separated line, so it is dropped.
 _now_log_read() {
   local checkout=$1 out=$2 cutoff=$3 max=$4 range=$5 raw
-  raw=$(mktemp)
+  # Beside <out>, under the .log. prefix now_log_update sweeps: the raw log
+  # holds every author's email, and a deadline kill leaves it behind.
+  raw=$(mktemp "$(dirname "$out")/.log.XXXXXX")
   if ! run_with_timeout 60 git -C "$checkout" -c core.quotepath=off log --no-merges \
     --name-only --format='C%x09%H%x09%aE%x09%ct' --since="@$cutoff" -n "$max" \
     "$range" -- >"$raw" 2>/dev/null; then
@@ -58,6 +60,10 @@ now_log_update() {
     return 0
   }
 
+  # The refresh's deadline kills this mid-build on a large repository, and a
+  # killed shell runs no cleanup: scratch left by an earlier run goes here.
+  # An hour is far past any live build, which the same deadline bounds.
+  [[ ! -d $dir ]] || find "$dir" -maxdepth 1 -type f -name '.log.*' -mmin +60 -exec rm -f {} + 2>/dev/null || true
   old=""
   if [[ -s $meta && -f $tsv ]]; then
     old=$(jq -r '.head // empty' "$meta" 2>/dev/null) || old=""
@@ -70,7 +76,7 @@ now_log_update() {
   max=${NOW_LOG_MAX_COMMITS:-4000}
   cutoff=$((now - days * 86400))
 
-  new=$(mktemp)
+  new=$(mktemp "$dir/.log.XXXXXX")
   tmp=$(mktemp "$dir/.log.XXXXXX")
   # Old head still in the new history: only what came since is read, and put
   # in front of what is kept. Anything else (a reset or rewritten trunk, an old
