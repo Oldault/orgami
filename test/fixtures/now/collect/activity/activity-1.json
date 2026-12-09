@@ -1,0 +1,146 @@
+[
+  {
+    "id": 1,
+    "activity_type": "push",
+    "ref": "refs/heads/feat/a b#c",
+    "timestamp": "2026-12-09T11:30:00Z",
+    "actor": {
+      "login": "bob"
+    }
+  },
+  {
+    "id": 2,
+    "activity_type": "push",
+    "ref": "refs/heads/feat/sav/csv",
+    "timestamp": "2026-12-09T11:00:00.123Z",
+    "actor": {
+      "login": "carol"
+    }
+  },
+  {
+    "id": 3,
+    "activity_type": "pr_merge",
+    "ref": "refs/heads/staging",
+    "timestamp": "2026-12-09T10:50:00Z",
+    "actor": {
+      "login": "alice"
+    }
+  },
+  {
+    "id": 4,
+    "activity_type": "push",
+    "ref": "refs/heads/staging",
+    "timestamp": "2026-12-09T10:45:00Z",
+    "actor": {
+      "login": "alice"
+    }
+  },
+  {
+    "id": 5,
+    "activity_type": "push",
+    "ref": "refs/tags/v1.2",
+    "timestamp": "2026-12-09T10:40:00Z",
+    "actor": {
+      "login": "alice"
+    }
+  },
+  {
+    "id": 6,
+    "activity_type": "force_push",
+    "ref": "refs/heads/fix/gone",
+    "timestamp": "2026-12-09T10:30:00Z",
+    "actor": {
+      "login": "bob"
+    }
+  },
+  {
+    "id": 7,
+    "activity_type": "branch_creation",
+    "ref": "refs/heads/feat/open",
+    "timestamp": "2026-12-09T10:00:00Z",
+    "actor": {
+      "login": "alice"
+    }
+  },
+  {
+    "id": 8,
+    "activity_type": "push",
+    "ref": "refs/heads/feat/merged",
+    "timestamp": "2026-12-09T09:00:00Z",
+    "actor": {
+      "login": "bob"
+    }
+  },
+  {
+    "id": 9,
+    "activity_type": "push",
+    "ref": "refs/heads/feat/closed",
+    "timestamp": "2026-12-09T08:30:00Z",
+    "actor": {
+      "login": "carol"
+    }
+  },
+  {
+    "id": 10,
+    "activity_type": "push",
+    "ref": "refs/heads/feat/sav/csv",
+    "timestamp": "2026-12-09T08:00:00Z",
+    "actor": {
+      "login": "alice"
+    }
+  },
+  {
+    "id": 11,
+    "activity_type": "push",
+    "ref": "refs/heads/feat/intrunk",
+    "timestamp": "2026-12-09T07:00:00Z",
+    "actor": {
+      "login": "bob"
+    }
+  },
+  {
+    "id": 12,
+    "activity_type": "push",
+    "ref": "refs/heads/wip/odd",
+    "timestamp": "2026-12-09T06:00:00Z",
+    "actor": {
+      "login": "carol"
+    }
+  },
+  {
+    "id": 13,
+    "activity_type": "push",
+    "ref": "refs/heads/feat/basetie",
+    "timestamp": "2026-12-09T05:00:00Z",
+    "actor": {
+      "login": "alice"
+    }
+  },
+  {
+    "id": 14,
+    "activity_type": "push",
+    "ref": "refs/heads/feat/cmpfail",
+    "timestamp": "2026-12-09T04:00:00Z",
+    "actor": {
+      "login": "bob"
+    }
+  },
+  {
+    "id": 50,
+    "activity_type": "push",
+    "ref": "refs/heads/docs/orphan",
+    "timestamp": "2026-12-09T03:30:00Z",
+    "actor": {
+      "login": "carol"
+    }
+  },
+  {
+    "id": 15,
+    "activity_type": "branch_deletion",
+    "ref": "refs/heads/feat/zzz",
+    "timestamp": "2026-12-09T03:00:00Z",
+    "actor": {
+      "login": "bob"
+    }
+  }
+]

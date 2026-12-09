@@ -1,0 +1,11 @@
+[
+  {
+    "id": 1,
+    "activity_type": "push",
+    "ref": "refs/heads/feat/page3",
+    "timestamp": "2026-11-30T00:00:00Z",
+    "actor": {
+      "login": "carol"
+    }
+  }
+]
