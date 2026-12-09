@@ -173,8 +173,8 @@ check "status: quiet for over 24 h is stale" "$(decl 1796700000.000300 '[.status
 check "status: a merged PR named only in the intent is context, not its own" "$(decl 1796813000.000600 '[.status, .stale_reason]')" '["open",null]'
 check "two labels without 'agent of' make a declaration" "$(decl 1796690000.000700 '.branches')" '["fix/sav/csv"]'
 check "unicode emoji before the label" "$(decl 1796700000.000300 '.quoted.agent_of')" '"Dan"'
-check "a bot's post: named by its profile, no Slack id" "$(decl 1796812000.000500 '[.quoted.author, .slack_user, .quoted.from]')" \
-  '["Agent Bot",null,"codex"]'
+check "a bot's post: named by its agent field, no Slack id" "$(decl 1796812000.000500 '[.quoted.author, .slack_user, .quoted.from]')" \
+  '["Alice",null,"codex"]'
 t=$(decl 1796812000.000500 '.quoted.text')
 has "redaction: replaced" "$t" "[redacted]"
 hasnt "redaction: the credential is gone" "$t" "$secret"
@@ -205,7 +205,10 @@ check "join: a PR body linking the permalink" \
 ORGAMI_NOW_EPOCH=1796817660 collect floor
 check "floor: exit 0" "$rc" 0
 check "floor: no call within 120 s" "$(calls slack.com)" 0
-has "floor: the last reading stands in, saying why" "$(jq -r '.reused' <<<"$out")" "one read per 120 s"
+check "floor: the last reading stands in, marked reused" "$(jq -c '.reused' <<<"$out")" true
+has "floor: the reason beside it" "$(jq -r '.reused_reason' <<<"$out")" "one read per 120 s"
+check "floor: the earlier read's own epoch" "$(jq -c '.read_epoch' <<<"$out")" 1796817600
+check "floor: silent, not an error" "$err" ""
 check "floor: with its declarations" "$(jq '.declarations | length' <<<"$out")" 5
 
 : >"$STUB_LOG"
@@ -222,12 +225,15 @@ check "again: not marked reused" "$(jq -c 'has("reused")' <<<"$out")" false
 ORGAMI_NOW_EPOCH=1796818000 STUB_429=conversations.history collect limited
 check "429: exit 0 on the last reading" "$rc" 0
 check "429: one history call, not retried" "$(calls conversations.history)" 1
-has "429: said" "$(jq -r '.reused' <<<"$out")" "rate limited by Slack for 30 s"
+check "429: reused" "$(jq -c '.reused' <<<"$out")" true
+has "429: said" "$(jq -r '.reused_reason' <<<"$out")" "rate limited by Slack for 30 s"
+check "429: silent, not an error" "$err" ""
 check "429: backoff kept for the machine" "$(jq -c '.backoff_until' "$XDG_STATE_HOME/orgami/slack-read.json")" 1796818030
 : >"$STUB_LOG"
 ORGAMI_NOW_EPOCH=1796818010 collect waiting
 check "backoff: no call before it ends" "$(calls slack.com)" 0
-has "backoff: said" "$(jq -r '.reused' <<<"$out")" "rate limited by Slack until"
+has "backoff: said" "$(jq -r '.reused_reason' <<<"$out")" "rate limited by Slack until"
+check "backoff: silent, status 0" "$rc/$err" "0/"
 
 rm -f "$NOW_DIR/slack.json" "$XDG_STATE_HOME/orgami/slack-read.json"
 ORGAMI_NOW_EPOCH=1796819000 STUB_429=conversations.history collect limited-cold
@@ -303,10 +309,11 @@ check "labels: the team's done reaction, skin tone and all" "$(jq -c '.counts.do
 # slack_build straight from jq: <team json> <history messages> <replies by ts>
 # <prinfo>. Prints the reader's result.
 build() {
-  jq -nc -L "$root/lib" --argjson cfg "$(cfg "$1")" --argjson h "$2" --argjson r "$3" --argjson pi "$4" '
+  jq -nc -L "$root/lib" --argjson cfg "$(cfg "$1")" --argjson h "$2" --argjson r "$3" --argjson pi "$4" \
+    --argjson people "${5:-[]}" '
     include "slack";
     slack_build({cfg: $cfg, org: "acme", repos: ["shop"], channel: "C000TEST", workspace: "",
-                 now: 1796817600, history: $h, replies: $r, prev: null, people: [], prinfo: $pi, reading: []}; .)'
+                 now: 1796817600, history: $h, replies: $r, prev: null, people: $people, prinfo: $pi, reading: []}; .)'
 }
 msg() { jq -nc --arg u "$1" --arg ts "$2" --arg t "$3" '{type: "message", user: $u, ts: $ts, text: $t}'; }
 own_team='{"repos": ["shop"], "trunks": ["dev", "staging", "main"], "slack": {"channel": "C000TEST"}}'
@@ -351,15 +358,59 @@ check "talk: lines that start with a field word are not a declaration" "$(build 
 r=$(build "$own_team" "[$(msg U1 1796817000.000100 $'Agent of Bob\nBranch: dev is red'), $(msg U2 1796816000.000100 $'Agent of Carol\nBranch: not yet')]" '{}' '{}')
 check "talk: a trunk or a negation is never a declared branch" "$(jq -c '[.declarations[].branches]' <<<"$r")" '[[],[]]'
 
+# A base sha or a trunk written beside the branch is where the work started or
+# lands, never the branch it is on.
+r=$(build "$own_team" "[$(msg U1 1796817000.000100 $'Agent of Alice \xc2\xb7 Branch `fix/x` (from staging `a1b2c3d4e5`)'), $(msg U2 1796816000.000100 $'Agent of Bob\nBranch: `feat/y` off `main`, base `0123456789abcdef0123456789abcdef01234567`')]" '{}' '{}')
+check "branches: a base sha and a trunk beside the branch are dropped" "$(jq -c '[.declarations[].branches]' <<<"$r")" '[["fix/x"],["feat/y"]]'
+decl_t=$(jq -c '. + {reply_count: 1, latest_reply: "1796817500.000100"}' <<<"$(msg U1 1796817000.000100 $'Agent of Alice\nBranch: `feat/a`')")
+r=$(build "$own_team" "[$decl_t]" "$(jq -sc '{"1796817000.000100": .}' <(msg U1 1796817100.000100 'rebased on branch `staging`, then branch `feat/a3` from `0f1e2d3c`'))" '{}')
+check "branches: a reply naming a trunk adds only the real branch" "$(jq -c '.declarations[0].branches' <<<"$r")" '["feat/a","feat/a3"]'
+
+# The author shown: a configured person first, then whose agent it says it is,
+# the Slack id kept on its own.
+nobody=$(msg U0TEST1 1796817000.000100 $'agent of Yara (Ops) \xc2\xb7 branch `feat/x`')
+r=$(build "$own_team" "[$nobody]" '{}' '{}')
+check "author: the agent field's name, role dropped, for an unmapped poster" \
+  "$(jq -c '.declarations[0] | [.quoted.author, .slack_user, .quoted.agent_of]' <<<"$r")" '["Yara","U0TEST1","Yara (Ops)"]'
+r=$(build "$own_team" "[$nobody]" '{}' '{}' '[{"name": "Yara Ng", "login": "yara", "slack": "U0TEST1"}]')
+check "author: a configured person wins over the agent field" "$(jq -c '.declarations[0].quoted.author' <<<"$r")" '"Yara Ng"'
+r=$(build "$own_team" "[$(msg U0TEST2 1796817000.000100 $'agent of <@U0TEST9> (Ops) \xc2\xb7 branch `feat/m`'), $(msg U0TEST3 1796816000.000100 $'agent of Mia : the release agent, on the back office\nbranch: `feat/n`')]" '{}' '{}')
+check "author: an unmapped mention is not a name; a description after a colon is dropped" \
+  "$(jq -c '[.declarations[].quoted.author]' <<<"$r")" '["U0TEST2","Mia"]'
+bot2=$(jq -c '. + {bot_id: "B1", bot_profile: {name: "Agent Bot"}} | del(.user)' <<<"$(msg x 1796817000.000100 $'Branch: `feat/b`\nZone: `api/`')")
+check "author: a bot's profile when there is no agent field" "$(build "$own_team" "[$bot2]" '{}' '{}' | jq -c '.declarations[0].quoted.author')" '"Agent Bot"'
+
+# A declaration set as a Slack blockquote: the markers are neither quoted nor
+# read as part of a field.
+quoted=$(msg U1 1796817000.000100 $'&gt; agent of Alice \xc2\xb7 branch `feat/q`\n&gt; intent: export the rows\n&gt;&gt; zone: `api/q/`')
+r=$(build "$own_team" "[$quoted]" '{}' '{}')
+check "blockquote: fields read without the markers" \
+  "$(jq -c '.declarations[0] | [.quoted.agent_of, .branches, .quoted.intent, .zone_paths]' <<<"$r")" \
+  '["Alice",["feat/q"],"export the rows",["api/q/"]]'
+check "blockquote: the quoted text keeps no marker" "$(jq -c '.declarations[0].quoted.text | test("(^|\n)\\s*(>|&gt;)")' <<<"$r")" false
+
 # --- the setup check ---------------------------------------------------------------------
 
 NOW_CFG=$(cfg "$base_team")
-rm -f "$XDG_STATE_HOME/orgami/slack-read.json"
+rm -f "$XDG_STATE_HOME/orgami/slack-read.json" "$NOW_DIR/slack.json"
+: >"$STUB_LOG"
 rc=0
 msg=$( (set -euo pipefail; now_slack_check) 2>&1) || rc=$?
 check "check: exit 0" "$rc" 0
 has "check: names the workspace" "$msg" "token accepted for https://acme.slack.com/"
 has "check: the channel read" "$msg" "C000TEST readable"
+has "check: says what it cached" "$msg" "declarations not marked done, cached for the first refresh"
+check "check: a real first read, cached for the refresh" "$(jq -c '[.channel, (.declarations | length), has("reused")]' "$NOW_DIR/slack.json")" '["C000TEST",5,false]'
+check "check: auth.test asked once, the history read in full" "$(calls auth.test)/$(calls conversations.history)" 1/2
+: >"$STUB_LOG"
+ORGAMI_NOW_EPOCH=1796817630 collect after-setup
+check "after setup: the refresh reuses the setup's read, silently" \
+  "$(jq -c '[.reused, .read_epoch, (.declarations | length)]' <<<"$out")/$rc/$err/$(calls slack.com)" '[true,1796817600,5]/0//0'
+rm -f "$NOW_DIR/slack.json"
+rc=0
+msg=$( (set -euo pipefail; ORGAMI_NOW_EPOCH=1796817640 now_slack_check) 2>&1) || rc=$?
+check "check: within the floor, nothing cached — the token check still passes" "$rc" 0
+has "check: within the floor, says when it was read" "$msg" "C000TEST was read 40 s ago"
 rc=0
 msg=$( (set -euo pipefail; STUB_ERR=not_in_channel now_slack_check) 2>&1) || rc=$?
 check "check: status 1 when Slack refuses" "$rc" 1

@@ -82,6 +82,11 @@ def slack_decode($names):
   | gsub("(?<![\\p{L}\\p{N}_`*])\\*(?=[^\\s*])(?<b>[^*\\n`]+?)(?<=[^\\s*])\\*(?![\\p{L}\\p{N}_`*])"; .b)
   | gsub("&lt;"; "<") | gsub("&gt;"; ">") | gsub("&amp;"; "&");
 
+# A Slack blockquote is `>` at a line's start (`&gt;` before decoding). It is
+# how the message was set, not what was said: the quote does not keep it, and
+# the fields are read without it.
+def _slack_unquote: [split("\n")[] | sub("^[ \\t]*(?:(?:>|&gt;)+[ \\t]?)+"; "")] | join("\n");
+
 # The trailing line a tool signs its post with ("Sent using …") is not part of
 # what the person declared.
 def _slack_drop_signature($L):
@@ -138,16 +143,26 @@ def _slack_branch_ok:
   and test("^[A-Za-z0-9][A-Za-z0-9._/+@-]*$")
   and (test("\\.\\.|//|\\.lock$|/$|@\\{") | not);
 
+# A name that may be the branch a declaration works on. A trunk is where the
+# work lands, and a commit sha the point it started from ("branch `fix/x`
+# (from staging `a1b2c3d4e5`)"): naming either beside the branch does not make
+# it one, and joined as one it would claim every pull request into the trunk.
+def _slack_declared_branch($trunks):
+  sub("^refs/heads/"; "")
+  | select(_slack_branch_ok
+           and (test("^[0-9a-fA-F]{7,40}$") | not)
+           and (ascii_downcase as $w | any($trunks[]; . == $w) | not));
+
 # The branch field: its backticked names, else its first word. A first word
 # that is a negation ("Branch: not yet") or a trunk ("Branch: dev is red") is
 # talk about a branch, not the one being worked on; $drop holds those words.
-def _slack_branches_of($drop):
+def _slack_branches_of($drop; $trunks):
   (. // "") as $v
   | ($v | _slack_ticks) as $t
   | (if ($t | length) > 0 then $t
      else [$v | splits("\\s+") | select(length > 0)][0:1] | map(sub("[.,;:)]+$"; "") | sub("^\\(+"; ""))
           | map(select(ascii_downcase as $w | any($drop[]; . == $w) | not)) end)
-  | map(sub("^refs/heads/"; "") | select(_slack_branch_ok));
+  | map(_slack_declared_branch($trunks));
 
 def _slack_clean_path:
   sub("^\\s+"; "") | sub("\\s+$"; "") | sub("^\\./"; "")
@@ -156,11 +171,11 @@ def _slack_clean_path:
 # A reply → the branches it names as ``branch `x` ``, anywhere in it: a reply
 # is talk, not a form, so the label must sit right before a backticked name.
 # No look-behind: under "i" Oniguruma refuses one over a class that case-folds.
-def _slack_reply_branches($L):
+def _slack_reply_branches($L; $trunks):
   . as $t
   | [$L.branch[] | _slack_esc as $w
      | $t | match("(?:^|[^\\p{L}\\p{N}_])" + $w + "\\s*[:=]?\\s*`(?<b>[^`\\n]+)`"; "gi") | .captures[0].string
-     | sub("^refs/heads/"; "") | select(_slack_branch_ok)];
+     | _slack_declared_branch($trunks)];
 
 # A reply with every clause cut at its first negation or overlap word: in
 # "on `feat/b` too, not `fix/c`" or "this overlaps branch `fix/c`" what follows
@@ -200,6 +215,18 @@ def _slack_epoch: if type == "string" then (tonumber? // null) | if . == null th
 
 def _slack_cut($n): if length > $n then .[0:$n] + "…" else . end;
 
+# The agent field → the person it names, for a poster no people entry names:
+# "Yara (Ops)" is Yara. Its first line only, a role in parentheses dropped, and
+# nothing after a comma, colon or dash, which is the agent's own description.
+# A mention nobody is configured for decodes to a bare Slack id, which names
+# no one better than the poster's own id does.
+def _slack_agent_name:
+  if type != "string" then null
+  else split("\n")[0] | gsub("\\([^)]*\\)"; " ") | sub("[,;:].*$"; "") | sub("\\s[—–-]\\s.*$"; "")
+       | sub("^[\\s@]+"; "") | sub("[\\s.]+$"; "") | gsub("\\s+"; " ")
+       | if test("\\S") and length <= 80 and (test("^[UWB][A-Z0-9]{6,}$") | not) then . else null end
+  end;
+
 # --- assembling --------------------------------------------------------------------
 
 def _slack_ctx($in):
@@ -208,6 +235,7 @@ def _slack_ctx($in):
   | {L: $L, res: _slack_label_res($L),
      cut: ($L.negations + $L.overlap + $L.neighbours),
      drop: ([$L.negations[], ($cfg.trunks // [] | .[]? | strings)] | map(ascii_downcase)),
+     trunks: [$cfg.trunks // [] | .[]? | strings | ascii_downcase],
      org: $in.org, channel: $in.channel,
      workspace: (($in.workspace // "") | rtrimstr("/")),
      done: ((($cfg.slack // {}).done_reaction // "white_check_mark") | ltrimstr(":") | rtrimstr(":")),
@@ -228,7 +256,7 @@ def _slack_decls($in; redact):
      | select(((.subtype // "") | IN("channel_join", "channel_leave", "channel_topic", "channel_purpose",
                                        "channel_name", "message_deleted", "tombstone", "thread_broadcast")) | not)
      | . as $m
-     | (.text | slack_decode($c.names) | _slack_drop_signature($c.L)) as $plain
+     | (.text | slack_decode($c.names) | _slack_unquote | _slack_drop_signature($c.L)) as $plain
      | select($plain | _slack_is_decl($c.res))
      | ($plain | redact) as $text
      | ($text | _slack_fields($c.res)) as $f
@@ -245,17 +273,17 @@ def _slack_decls($in; redact):
      | ([($fresh // [])[] | select(type == "object" and .ts != $m.ts and (.text | type) == "string")
          | select(if $bot != null then .bot_id == $bot
                   else .bot_id == null and .user != null and .user == $m.user end)
-         | .text | slack_decode($c.names) | redact | _slack_unnegated($c.cut)]) as $rtexts
+         | .text | slack_decode($c.names) | _slack_unquote | redact | _slack_unnegated($c.cut)]) as $rtexts
      | (if $fresh != null then
           {seen: ($m.latest_reply // null),
-           branches: ([$rtexts[] | _slack_reply_branches($c.L)[]] | reduce .[] as $b ([]; if any(.[]; . == $b) then . else . + [$b] end)),
+           branches: ([$rtexts[] | _slack_reply_branches($c.L; $c.trunks)[]] | reduce .[] as $b ([]; if any(.[]; . == $b) then . else . + [$b] end)),
            prs: ([$rtexts[] | _slack_prs($c.org; $c.known; $c.aliases)[]] | unique_by([.repo, .number])),
            last_epoch: ([($fresh // [])[] | .ts | _slack_epoch] | max),
            unread: false}
         elif $p != null and ($p.replies_read | type) == "object" then
           $p.replies_read + {unread: (($m.reply_count // 0) > 0 and $p.replies_read.seen != $m.latest_reply)}
         else {seen: null, branches: [], prs: [], last_epoch: null, unread: (($m.reply_count // 0) > 0)} end) as $rr
-     | ($f.branch | _slack_branches_of($c.drop)) as $own_br
+     | ($f.branch | _slack_branches_of($c.drop; $c.trunks)) as $own_br
      | ($own | _slack_prs($c.org; $c.known; $c.aliases)) as $own_prs
      | ($m.ts | _slack_epoch) as $epoch
      | {id: "slack:\($c.channel):\($m.ts)",
@@ -272,7 +300,11 @@ def _slack_decls($in; redact):
         prs: (($own_prs + $rr.prs) | unique_by([.repo, .number])),
         own_prs: $own_prs,
         replies_read: $rr,
-        quoted: ({author: ($c.names[$m.user // ""] // $m.user_profile.real_name // $m.user_profile.display_name
+        # A configured person names the poster first. Without one, the
+        # declaration says whose agent it is, which reads better than the
+        # Slack id; the id stays in slack_user.
+        quoted: ({author: ($c.names[$m.user // ""] // ($f.agent | _slack_agent_name)
+                           // $m.user_profile.real_name // $m.user_profile.display_name
                            // $m.bot_profile.name // $m.username // $m.user // "someone"),
                   date: (if $epoch == null then null else $epoch | todate end),
                   url: null,

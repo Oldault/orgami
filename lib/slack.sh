@@ -159,12 +159,14 @@ _slack_repos() {
 }
 
 # _slack_reuse <outdir> <prev> <why> <channel> — the last reading of the same
-# channel stands in for this one, marked `reused` with the reason.
-# Status 1 when there is none to stand in.
+# channel stands in for this one: its declarations and its own read_epoch,
+# marked `reused: true` with the reason beside it. Silent and status 0, because
+# it is not a failure: lib/now.sh says "Slack read N min ago" from read_epoch.
+# Status 1, with the reason on stderr, when there is none to stand in.
 _slack_reuse() {
   local outdir=$1 prev=$2 why=$3 channel=$4
   if [[ -n $prev ]] && jq -e --arg c "$channel" '.channel == $c' "$prev" >/dev/null 2>&1; then
-    jq --arg w "$why" '. + {reused: $w}' "$prev" >"$outdir/slack.json" && return 0
+    jq --arg w "$why" '. + {reused: true, reused_reason: $w}' "$prev" >"$outdir/slack.json" && return 0
   fi
   _slack_fail "$why"
   return 1
@@ -174,7 +176,12 @@ _slack_reuse() {
 #   {ok, read_at, read_epoch, channel, workspace_url, calls, backoff_until,
 #    partial, counts, declarations, people_learned}
 # and keeps a copy as cache/now/slack.json, which the next read starts from.
-# Returns 1 with one line on stderr when it could read nothing.
+# Within the floor or a Slack backoff it reads nothing and hands back the last
+# reading instead (_slack_reuse), status 0 and silent. Returns 1 with one line
+# on stderr when it could read nothing and has nothing to hand back.
+#
+# _SLACK_WS, when set, is the workspace URL an auth.test just answered: the
+# setup check passes it so its first read does not ask again.
 now_collect_slack() {
   local outdir=$1 now channel days state=$NOW_DIR/slack.json prev="" stamp last=0 boff=0
   local ws="" page=0 cursor="" rc q oldest repos people reading=/dev/null refs t i tmp
@@ -207,6 +214,7 @@ now_collect_slack() {
   _SLACK_CALLS=0
 
   [[ -n $prev ]] && ws=$(jq -r '.workspace_url // empty | strings' "$prev")
+  [[ -n $ws ]] || ws=${_SLACK_WS-}
   if [[ -z $ws ]]; then
     rc=0
     _slack_call auth.test "" "$_SLACK_TMP/auth.json" || rc=$?
@@ -336,10 +344,14 @@ now_collect_slack() {
 }
 
 # now_slack_check — at `now --setup`: the token is accepted, and the channel
-# can be read (one message). Says what it found on stderr; status 1 when Slack
-# cannot be read, which setup reports without failing.
+# is read for real, through now_collect_slack, so cache/now/slack.json holds
+# the declarations before the first refresh. That refresh then falls within
+# the 120 s floor and reuses them; a check that read one message would leave
+# it nothing to reuse, and a new team's first reading would say Slack was not
+# read. Says what it found on stderr; status 1 when Slack cannot be read,
+# which setup reports without failing.
 now_slack_check() {
-  local channel now last=0 rc ws who
+  local channel rc ws who d line now last=0
   channel=$(_slack_channel) || return 1
   _slack_token || return 1
   _SLACK_TMP=$(mktemp -d)
@@ -352,24 +364,39 @@ now_slack_check() {
     rm -rf "$_SLACK_TMP"
     return 1
   fi
-  ws=$(jq -r '.url // "?"' "$_SLACK_TMP/auth.json")
+  ws=$(jq -r '.url // empty | strings' "$_SLACK_TMP/auth.json")
   who=$(jq -r '.user // .bot_id // "?"' "$_SLACK_TMP/auth.json")
-  log "slack: token accepted for $ws as $who"
+  rm -rf "$_SLACK_TMP"
+  log "slack: token accepted for ${ws:-?} as $who"
+
+  # Read on this machine moments ago, for another company or an earlier setup
+  # whose reading is gone: there is nothing to reuse and no read allowed yet.
+  # The token is good, which is what this check can still say.
   now=$(now_epoch)
   [[ -f $(_slack_stamp) ]] && last=$(jq -r '.read_epoch // 0 | numbers' "$(_slack_stamp)" 2>/dev/null || echo 0)
-  if ((now - last < SLACK_FLOOR)); then
-    log "slack: $channel was read $((now - last)) s ago — the next refresh reads it"
-    rm -rf "$_SLACK_TMP"
+  if ((now - ${last:-0} < SLACK_FLOOR)) &&
+    ! jq -e --arg c "$channel" '.channel == $c and (.declarations | type) == "array"' "$NOW_DIR/slack.json" >/dev/null 2>&1; then
+    log "slack: $channel was read $((now - ${last:-0})) s ago — the next refresh reads it"
     return 0
   fi
-  _slack_set_stamp "$now" null
+
+  (umask 077 && mkdir -p "$NOW_DIR")
+  d=$(mktemp -d)
   rc=0
-  _slack_call conversations.history "channel=$channel&limit=1" "$_SLACK_TMP/history.json" || rc=$?
-  ((rc == 2)) && _SLACK_ERR="rate limited by Slack for $_SLACK_RETRY s — the next refresh reads it"
-  rm -rf "$_SLACK_TMP"
+  # A subshell: the reader sets its own globals and helpers, and a failure in
+  # it must stay a status here, not end setup.
+  (_SLACK_WS=$ws now_collect_slack "$d") 2>"$d/err" || rc=$?
   if ((rc != 0)); then
-    log "slack: $_SLACK_ERR"
+    while IFS= read -r line; do [[ -z $line ]] || log "slack: $line"; done <"$d/err"
+    rm -rf "$d"
     return 1
   fi
-  log "slack: $channel readable"
+  line=$(jq -r --argjson now "$(now_epoch)" '
+    if .reused == true then
+      "\(.channel) was read \(($now - (.read_epoch // $now)) | floor) s ago — \(.declarations | length) declarations kept, the next refresh uses them"
+    else
+      "\(.channel) readable — \(.declarations | length) declarations not marked done, cached for the first refresh"
+    end' "$d/slack.json" 2>/dev/null) || line="$channel readable"
+  rm -rf "$d"
+  log "slack: $line"
 }
