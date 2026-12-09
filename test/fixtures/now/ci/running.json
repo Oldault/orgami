@@ -1,0 +1,91 @@
+{
+ "data": {
+  "repository": {
+   "defaultBranchRef": {
+    "name": "main"
+   },
+   "ref": {
+    "target": {
+     "history": {
+      "nodes": [
+       {
+        "oid": "6731000000000000000000000000000000000000",
+        "abbreviatedOid": "6731000",
+        "messageHeadline": "commit g1",
+        "committedDate": "2026-12-09T12:00:00Z",
+        "url": "https://github.com/acme/shop/commit/6731000000000000000000000000000000000000",
+        "parents": {
+         "nodes": [
+          {
+           "oid": "6730000000000000000000000000000000000000"
+          }
+         ]
+        },
+        "statusCheckRollup": {
+         "state": "PENDING",
+         "contexts": {
+          "totalCount": 2,
+          "nodes": [
+           {
+            "__typename": "CheckRun",
+            "name": "build",
+            "status": "IN_PROGRESS",
+            "conclusion": null
+           },
+           {
+            "__typename": "CheckRun",
+            "name": "test-api",
+            "status": "COMPLETED",
+            "conclusion": "SUCCESS"
+           }
+          ]
+         }
+        },
+        "associatedPullRequests": {
+         "nodes": []
+        }
+       },
+       {
+        "oid": "6730000000000000000000000000000000000000",
+        "abbreviatedOid": "6730000",
+        "messageHeadline": "commit g0",
+        "committedDate": "2026-12-09T11:00:00Z",
+        "url": "https://github.com/acme/shop/commit/6730000000000000000000000000000000000000",
+        "parents": {
+         "nodes": [
+          {
+           "oid": "677a000000000000000000000000000000000000"
+          }
+         ]
+        },
+        "statusCheckRollup": {
+         "state": "FAILURE",
+         "contexts": {
+          "totalCount": 2,
+          "nodes": [
+           {
+            "__typename": "CheckRun",
+            "name": "build",
+            "status": "COMPLETED",
+            "conclusion": "SUCCESS"
+           },
+           {
+            "__typename": "CheckRun",
+            "name": "test-api",
+            "status": "COMPLETED",
+            "conclusion": "FAILURE"
+           }
+          ]
+         }
+        },
+        "associatedPullRequests": {
+         "nodes": []
+        }
+       }
+      ]
+     }
+    }
+   }
+  }
+ }
+}

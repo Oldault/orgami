@@ -1,0 +1,344 @@
+{
+ "data": {
+  "repository": {
+   "defaultBranchRef": {
+    "name": "staging"
+   },
+   "ref": {
+    "target": {
+     "history": {
+      "nodes": [
+       {
+        "oid": "7236000000000000000000000000000000000000",
+        "abbreviatedOid": "7236000",
+        "messageHeadline": "commit r6",
+        "committedDate": "2026-12-09T16:00:00Z",
+        "url": "https://github.com/acme/shop/commit/7236000000000000000000000000000000000000",
+        "parents": {
+         "nodes": [
+          {
+           "oid": "7235000000000000000000000000000000000000"
+          }
+         ]
+        },
+        "statusCheckRollup": {
+         "state": "FAILURE",
+         "contexts": {
+          "totalCount": 2,
+          "nodes": [
+           {
+            "__typename": "CheckRun",
+            "name": "build",
+            "status": "COMPLETED",
+            "conclusion": "SUCCESS"
+           },
+           {
+            "__typename": "StatusContext",
+            "context": "ci/lint",
+            "state": "ERROR"
+           }
+          ]
+         }
+        },
+        "associatedPullRequests": {
+         "nodes": [
+          {
+           "number": 3905,
+           "url": "https://github.com/acme/shop/pull/3905",
+           "author": {
+            "login": "alice"
+           },
+           "mergedBy": {
+            "login": "carol"
+           }
+          }
+         ]
+        }
+       },
+       {
+        "oid": "7235000000000000000000000000000000000000",
+        "abbreviatedOid": "7235000",
+        "messageHeadline": "commit r5",
+        "committedDate": "2026-12-09T15:00:00Z",
+        "url": "https://github.com/acme/shop/commit/7235000000000000000000000000000000000000",
+        "parents": {
+         "nodes": [
+          {
+           "oid": "7234000000000000000000000000000000000000"
+          }
+         ]
+        },
+        "statusCheckRollup": {
+         "state": "PENDING",
+         "contexts": {
+          "totalCount": 2,
+          "nodes": [
+           {
+            "__typename": "CheckRun",
+            "name": "build",
+            "status": "COMPLETED",
+            "conclusion": "SUCCESS"
+           },
+           {
+            "__typename": "StatusContext",
+            "context": "ci/lint",
+            "state": "PENDING"
+           }
+          ]
+         }
+        },
+        "associatedPullRequests": {
+         "nodes": [
+          {
+           "number": 3904,
+           "url": "https://github.com/acme/shop/pull/3904",
+           "author": {
+            "login": "alice"
+           },
+           "mergedBy": {
+            "login": "carol"
+           }
+          }
+         ]
+        }
+       },
+       {
+        "oid": "7234000000000000000000000000000000000000",
+        "abbreviatedOid": "7234000",
+        "messageHeadline": "commit r4",
+        "committedDate": "2026-12-09T14:00:00Z",
+        "url": "https://github.com/acme/shop/commit/7234000000000000000000000000000000000000",
+        "parents": {
+         "nodes": [
+          {
+           "oid": "7233000000000000000000000000000000000000"
+          }
+         ]
+        },
+        "statusCheckRollup": {
+         "state": "FAILURE",
+         "contexts": {
+          "totalCount": 2,
+          "nodes": [
+           {
+            "__typename": "CheckRun",
+            "name": "build",
+            "status": "COMPLETED",
+            "conclusion": "SUCCESS"
+           },
+           {
+            "__typename": "CheckRun",
+            "name": "test-api",
+            "status": "COMPLETED",
+            "conclusion": "FAILURE"
+           }
+          ]
+         }
+        },
+        "associatedPullRequests": {
+         "nodes": [
+          {
+           "number": 3902,
+           "url": "https://github.com/acme/shop/pull/3902",
+           "author": {
+            "login": "carol"
+           },
+           "mergedBy": {
+            "login": "bob"
+           }
+          }
+         ]
+        }
+       },
+       {
+        "oid": "7233000000000000000000000000000000000000",
+        "abbreviatedOid": "7233000",
+        "messageHeadline": "commit r3",
+        "committedDate": "2026-12-09T13:00:00Z",
+        "url": "https://github.com/acme/shop/commit/7233000000000000000000000000000000000000",
+        "parents": {
+         "nodes": [
+          {
+           "oid": "7232000000000000000000000000000000000000"
+          }
+         ]
+        },
+        "statusCheckRollup": null,
+        "associatedPullRequests": {
+         "nodes": [
+          {
+           "number": 3901,
+           "url": "https://github.com/acme/shop/pull/3901",
+           "author": {
+            "login": "alice"
+           },
+           "mergedBy": {
+            "login": "alice"
+           }
+          }
+         ]
+        }
+       },
+       {
+        "oid": "7232000000000000000000000000000000000000",
+        "abbreviatedOid": "7232000",
+        "messageHeadline": "commit r2",
+        "committedDate": "2026-12-09T12:00:00Z",
+        "url": "https://github.com/acme/shop/commit/7232000000000000000000000000000000000000",
+        "parents": {
+         "nodes": [
+          {
+           "oid": "7231000000000000000000000000000000000000"
+          }
+         ]
+        },
+        "statusCheckRollup": {
+         "state": "FAILURE",
+         "contexts": {
+          "totalCount": 2,
+          "nodes": [
+           {
+            "__typename": "CheckRun",
+            "name": "build",
+            "status": "COMPLETED",
+            "conclusion": "CANCELLED"
+           },
+           {
+            "__typename": "CheckRun",
+            "name": "test-api",
+            "status": "COMPLETED",
+            "conclusion": "CANCELLED"
+           }
+          ]
+         }
+        },
+        "associatedPullRequests": {
+         "nodes": [
+          {
+           "number": 3900,
+           "url": "https://github.com/acme/shop/pull/3900",
+           "author": {
+            "login": "alice"
+           },
+           "mergedBy": {
+            "login": "alice"
+           }
+          }
+         ]
+        }
+       },
+       {
+        "oid": "7231000000000000000000000000000000000000",
+        "abbreviatedOid": "7231000",
+        "messageHeadline": "commit r1",
+        "committedDate": "2026-12-09T11:00:00Z",
+        "url": "https://github.com/acme/shop/commit/7231000000000000000000000000000000000000",
+        "parents": {
+         "nodes": [
+          {
+           "oid": "7230000000000000000000000000000000000000"
+          }
+         ]
+        },
+        "statusCheckRollup": {
+         "state": "SUCCESS",
+         "contexts": {
+          "totalCount": 3,
+          "nodes": [
+           {
+            "__typename": "CheckRun",
+            "name": "build",
+            "status": "COMPLETED",
+            "conclusion": "SUCCESS"
+           },
+           {
+            "__typename": "CheckRun",
+            "name": "test-api",
+            "status": "COMPLETED",
+            "conclusion": "SUCCESS"
+           },
+           {
+            "__typename": "CheckRun",
+            "name": "deploy-staging",
+            "status": "COMPLETED",
+            "conclusion": "SKIPPED"
+           }
+          ]
+         }
+        },
+        "associatedPullRequests": {
+         "nodes": [
+          {
+           "number": 3899,
+           "url": "https://github.com/acme/shop/pull/3899",
+           "author": {
+            "login": "alice"
+           },
+           "mergedBy": {
+            "login": "alice"
+           }
+          }
+         ]
+        }
+       },
+       {
+        "oid": "7230000000000000000000000000000000000000",
+        "abbreviatedOid": "7230000",
+        "messageHeadline": "commit r0",
+        "committedDate": "2026-12-09T10:00:00Z",
+        "url": "https://github.com/acme/shop/commit/7230000000000000000000000000000000000000",
+        "parents": {
+         "nodes": [
+          {
+           "oid": "727a000000000000000000000000000000000000"
+          }
+         ]
+        },
+        "statusCheckRollup": {
+         "state": "SUCCESS",
+         "contexts": {
+          "totalCount": 3,
+          "nodes": [
+           {
+            "__typename": "CheckRun",
+            "name": "build",
+            "status": "COMPLETED",
+            "conclusion": "SUCCESS"
+           },
+           {
+            "__typename": "CheckRun",
+            "name": "test-api",
+            "status": "COMPLETED",
+            "conclusion": "SUCCESS"
+           },
+           {
+            "__typename": "CheckRun",
+            "name": "deploy-staging",
+            "status": "COMPLETED",
+            "conclusion": "SKIPPED"
+           }
+          ]
+         }
+        },
+        "associatedPullRequests": {
+         "nodes": [
+          {
+           "number": 3898,
+           "url": "https://github.com/acme/shop/pull/3898",
+           "author": {
+            "login": "alice"
+           },
+           "mergedBy": {
+            "login": "bob"
+           }
+          }
+         ]
+        }
+       }
+      ]
+     }
+    }
+   }
+  }
+ }
+}

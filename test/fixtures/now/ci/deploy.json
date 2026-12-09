@@ -1,0 +1,97 @@
+{
+ "data": {
+  "repository": {
+   "defaultBranchRef": {
+    "name": "dev"
+   },
+   "ref": {
+    "target": {
+     "history": {
+      "nodes": [
+       {
+        "oid": "6431000000000000000000000000000000000000",
+        "abbreviatedOid": "6431000",
+        "messageHeadline": "commit d1",
+        "committedDate": "2026-12-09T12:00:00Z",
+        "url": "https://github.com/acme/shop/commit/6431000000000000000000000000000000000000",
+        "parents": {
+         "nodes": [
+          {
+           "oid": "6430000000000000000000000000000000000000"
+          }
+         ]
+        },
+        "statusCheckRollup": {
+         "state": "FAILURE",
+         "contexts": {
+          "totalCount": 2,
+          "nodes": [
+           {
+            "__typename": "CheckRun",
+            "name": "build",
+            "status": "COMPLETED",
+            "conclusion": "SUCCESS"
+           },
+           {
+            "__typename": "CheckRun",
+            "name": "deploy-staging",
+            "status": "COMPLETED",
+            "conclusion": "FAILURE"
+           }
+          ]
+         }
+        },
+        "associatedPullRequests": {
+         "nodes": []
+        }
+       },
+       {
+        "oid": "6430000000000000000000000000000000000000",
+        "abbreviatedOid": "6430000",
+        "messageHeadline": "commit d0",
+        "committedDate": "2026-12-09T11:00:00Z",
+        "url": "https://github.com/acme/shop/commit/6430000000000000000000000000000000000000",
+        "parents": {
+         "nodes": [
+          {
+           "oid": "647a000000000000000000000000000000000000"
+          }
+         ]
+        },
+        "statusCheckRollup": {
+         "state": "SUCCESS",
+         "contexts": {
+          "totalCount": 3,
+          "nodes": [
+           {
+            "__typename": "CheckRun",
+            "name": "build",
+            "status": "COMPLETED",
+            "conclusion": "SUCCESS"
+           },
+           {
+            "__typename": "CheckRun",
+            "name": "test-api",
+            "status": "COMPLETED",
+            "conclusion": "SUCCESS"
+           },
+           {
+            "__typename": "CheckRun",
+            "name": "deploy-staging",
+            "status": "COMPLETED",
+            "conclusion": "SKIPPED"
+           }
+          ]
+         }
+        },
+        "associatedPullRequests": {
+         "nodes": []
+        }
+       }
+      ]
+     }
+    }
+   }
+  }
+ }
+}

@@ -1,0 +1,103 @@
+{
+ "data": {
+  "repository": {
+   "defaultBranchRef": {
+    "name": "main"
+   },
+   "ref": {
+    "target": {
+     "history": {
+      "nodes": [
+       {
+        "oid": "7532000000000000000000000000000000000000",
+        "abbreviatedOid": "7532000",
+        "messageHeadline": "commit u2",
+        "committedDate": "2026-12-09T12:00:00Z",
+        "url": "https://github.com/acme/shop/commit/7532000000000000000000000000000000000000",
+        "parents": {
+         "nodes": [
+          {
+           "oid": "7531000000000000000000000000000000000000"
+          }
+         ]
+        },
+        "statusCheckRollup": null,
+        "associatedPullRequests": {
+         "nodes": []
+        }
+       },
+       {
+        "oid": "7531000000000000000000000000000000000000",
+        "abbreviatedOid": "7531000",
+        "messageHeadline": "commit u1",
+        "committedDate": "2026-12-09T11:00:00Z",
+        "url": "https://github.com/acme/shop/commit/7531000000000000000000000000000000000000",
+        "parents": {
+         "nodes": [
+          {
+           "oid": "7530000000000000000000000000000000000000"
+          }
+         ]
+        },
+        "statusCheckRollup": {
+         "state": "FAILURE",
+         "contexts": {
+          "totalCount": 2,
+          "nodes": [
+           {
+            "__typename": "CheckRun",
+            "name": "build",
+            "status": "COMPLETED",
+            "conclusion": "CANCELLED"
+           },
+           {
+            "__typename": "CheckRun",
+            "name": "test-api",
+            "status": "COMPLETED",
+            "conclusion": "CANCELLED"
+           }
+          ]
+         }
+        },
+        "associatedPullRequests": {
+         "nodes": []
+        }
+       },
+       {
+        "oid": "7530000000000000000000000000000000000000",
+        "abbreviatedOid": "7530000",
+        "messageHeadline": "commit u0",
+        "committedDate": "2026-12-09T10:00:00Z",
+        "url": "https://github.com/acme/shop/commit/7530000000000000000000000000000000000000",
+        "parents": {
+         "nodes": [
+          {
+           "oid": "757a000000000000000000000000000000000000"
+          }
+         ]
+        },
+        "statusCheckRollup": {
+         "state": "SUCCESS",
+         "contexts": {
+          "totalCount": 1,
+          "nodes": [
+           {
+            "__typename": "CheckRun",
+            "name": "deploy-staging",
+            "status": "COMPLETED",
+            "conclusion": "SKIPPED"
+           }
+          ]
+         }
+        },
+        "associatedPullRequests": {
+         "nodes": []
+        }
+       }
+      ]
+     }
+    }
+   }
+  }
+ }
+}
