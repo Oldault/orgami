@@ -48,8 +48,11 @@ _slack_token() {
   [[ -z $_SLACK_T ]] || return 0
   env=$(jq -r '(.slack // {}).token_env // empty | strings' <<<"$NOW_CFG")
   if [[ -n $env ]]; then
+    # Neither message repeats the configured value: a token pasted into the
+    # wrong field would go from here into the reading's errors[] and every
+    # place that shows them.
     [[ $env =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] ||
-      { _slack_fail "slack.token_env must be the name of an environment variable, not '$env'"; return 1; }
+      { _slack_fail "slack.token_env is not a variable name — it names the environment variable that holds the token, e.g. ACME_SLACK_TOKEN"; return 1; }
     _SLACK_T=${!env-}
     [[ -z $_SLACK_T ]] || return 0
   fi
@@ -57,7 +60,7 @@ _slack_token() {
   if [[ -n $file ]]; then
     if [[ $file == \~/* ]]; then file=$HOME/${file:2}; fi
     [[ -f $file && -r $file ]] ||
-      { _slack_fail "slack.token_file $file is not a readable file — write the token there, then: chmod 600 $file"; return 1; }
+      { _slack_fail "slack.token_file names no readable file — write the token to a file, run chmod 600 on it, and put its path there"; return 1; }
     mode=$(_slack_mode "$file")
     # Readable by its owner alone: a token any local user can read is a token
     # any local user holds.

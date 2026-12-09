@@ -150,7 +150,7 @@ check "read: cached for the next read, 600" "$(stat -c %a "$NOW_DIR/slack.json" 
 check "read: declarations newest first, chat and joins skipped, done left out" \
   "$(jq -c '[.declarations[].ts]' <<<"$out")" \
   '["1796813000.000600","1796812000.000500","1796810000.000100","1796700000.000300","1796690000.000700"]'
-check "read: counts" "$(jq -c '.counts' <<<"$out")" '{"messages":8,"declarations":6,"open":3,"stale":2,"done":1}'
+check "read: counts" "$(jq -c '.counts' <<<"$out")" '{"messages":8,"declarations":6,"open":4,"stale":1,"done":1}'
 
 d1=1796810000.000100
 check "markup: emoji, bullet, bold label and mention decoded" "$(decl $d1 '.quoted.agent_of')" '"@Alice"'
@@ -170,7 +170,7 @@ check "prs: from a reply, through the alias; the neighbour's PR is not its own" 
 check "prs: another org and an unknown repo join nothing" "$(decl 1796700000.000300 '.prs')" '[]'
 check "status: a thread spoken in today is open" "$(decl $d1 '.status')" '"open"'
 check "status: quiet for over 24 h is stale" "$(decl 1796700000.000300 '[.status, .stale_reason]')" '["stale","quiet"]'
-check "status: its PR merged without the done reaction is stale" "$(decl 1796813000.000600 '[.status, .stale_reason]')" '["stale","merged"]'
+check "status: a merged PR named only in the intent is context, not its own" "$(decl 1796813000.000600 '[.status, .stale_reason]')" '["open",null]'
 check "two labels without 'agent of' make a declaration" "$(decl 1796690000.000700 '.branches')" '["fix/sav/csv"]'
 check "unicode emoji before the label" "$(decl 1796700000.000300 '.quoted.agent_of')" '"Dan"'
 check "a bot's post: named by its profile, no Slack id" "$(decl 1796812000.000500 '[.quoted.author, .slack_user, .quoted.from]')" \
@@ -179,16 +179,16 @@ t=$(decl 1796812000.000500 '.quoted.text')
 has "redaction: replaced" "$t" "[redacted]"
 hasnt "redaction: the credential is gone" "$t" "$secret"
 hasnt "redaction: not in the cache either" "$(cat "$NOW_DIR/slack.json")" "$secret"
-check "people: learned from a merged PR's author and a branch in the last reading; bots never" \
+check "people: learned from a branch in the last reading; an intent's PR and bots never" \
   "$(jq -c '[.people_learned[] | [.login, .slack, .name]] | sort' <<<"$out")" \
-  '[["alice","U000A","Alice Doe"],["bob","U000B","Bob Doe"],["carol","U000C","Carol Doe"]]'
+  '[["alice","U000A","Alice Doe"],["bob","U000B","Bob Doe"]]'
 
 # Where the token went: in the header read from stdin, never in an argument.
 hasnt "token: in no argv, curl's or gh's" "$(cat "$STUB_LOG")" "$token"
 check "token: sent as a header on stdin, every call" "$(grep -c "^Authorization: Bearer $token\$" "$STUB_HDR")" 5
 check "gh: one lookup, names and numbers as variables" \
   "$(grep -c '"api","graphql"' "$STUB_LOG")/$(grep '"api","graphql"' "$STUB_LOG" | jq -c '[.[] | select(test("^[rn][0-9]="))]')" \
-  '1/["r0=shop","n0=90","r1=shop","n1=102","r2=shop","n2=104"]'
+  '1/["r0=shop","n0=102"]'
 
 # The declarations join the work they name, through lib/now.jq.
 joined=$(jq -c -L "$root/lib" --slurpfile s "$NOW_DIR/slack.json" \
@@ -256,6 +256,14 @@ check "token_file: refused when others can read it" "$(tok)" "status 1"
 has "token_file: with the chmod to run" "$(cat "$tmp/tok.err")" "chmod 600"
 chmod 600 "$tmp/token"
 check "token_file: read at mode 600, ~ expanded" "$(tok)" from-file
+pasted="xoxb-$(printf '9%.0s' 1 2 3 4)-$(printf 'z%.0s' 1 2 3 4 5 6)"
+NOW_CFG=$(cfg "$(jq -nc --arg t "$pasted" '{slack: {channel: "C000TEST", token_env: $t}}')")
+check "token_env holding a token: status 1" "$(tok)" "status 1"
+hasnt "token_env holding a token: the value is not repeated" "$(cat "$tmp/tok.err")" "$pasted"
+has "token_env holding a token: says what goes there" "$(cat "$tmp/tok.err")" "not a variable name"
+NOW_CFG=$(cfg "$(jq -nc --arg t "$pasted" '{slack: {channel: "C000TEST", token_file: $t}}')")
+check "token_file holding a token: status 1" "$(tok)" "status 1"
+hasnt "token_file holding a token: the value is not repeated" "$(cat "$tmp/tok.err")" "$pasted"
 NOW_CFG=$(cfg '{"slack": {"channel": "C000TEST"}}')
 check "no token: status 1" "$(tok)" "status 1"
 has "no token: says where one goes" "$(cat "$tmp/tok.err")" "ORGAMI_SLACK_TOKEN"
@@ -289,6 +297,59 @@ check "labels: ticket id and emoji ignored, spaced colon read" "$(decl 179681600
 check "labels: the team's negation words" "$(decl 1796816000.000100 '.zone_paths')" '["lib/a/","lib/c/"]'
 check "labels: the team's signature dropped" "$(decl 1796816000.000100 '.quoted.text | test("signed by")')" false
 check "labels: the team's done reaction, skin tone and all" "$(jq -c '.counts.done' <<<"$out")" 1
+
+# --- what a declaration owns, read without the network ---------------------------------
+#
+# slack_build straight from jq: <team json> <history messages> <replies by ts>
+# <prinfo>. Prints the reader's result.
+build() {
+  jq -nc -L "$root/lib" --argjson cfg "$(cfg "$1")" --argjson h "$2" --argjson r "$3" --argjson pi "$4" '
+    include "slack";
+    slack_build({cfg: $cfg, org: "acme", repos: ["shop"], channel: "C000TEST", workspace: "",
+                 now: 1796817600, history: $h, replies: $r, prev: null, people: [], prinfo: $pi, reading: []}; .)'
+}
+msg() { jq -nc --arg u "$1" --arg ts "$2" --arg t "$3" '{type: "message", user: $u, ts: $ts, text: $t}'; }
+own_team='{"repos": ["shop"], "trunks": ["dev", "staging", "main"], "slack": {"channel": "C000TEST"}}'
+pr() { jq -nc --arg k "shop#$1" --arg s "$2" --arg a "$3" '{($k): {state: $s, author: $a}}'; }
+
+port=$(msg U1 1796817000.000100 $'Agent of Alice\nBranch: `port/7-staging`\nFrom: <https://github.com/acme/shop/pull/7|#7>\nIntent: finish what https://github.com/acme/shop/pull/8 started')
+r=$(build "$own_team" "[$port]" '{}' "$(jq -sc add <(pr 7 MERGED carol) <(pr 8 MERGED dave))")
+check "own: a port's From and Intent PRs do not make it stale" "$(jq -c '[.declarations[0] | .status, .stale_reason]' <<<"$r")" '["open",null]'
+check "own: nor teach the poster's id as their authors" "$(jq -c '.people_learned' <<<"$r")" '[]'
+
+withpr=$(msg U1 1796817000.000100 $'Agent of Alice\nBranch: `feat/a`\nPR: <https://github.com/acme/shop/pull/9|#9>\nFrom: <https://github.com/acme/shop/pull/7|#7>')
+r=$(build "$own_team" "[$withpr]" '{}' "$(jq -sc add <(pr 9 MERGED alice) <(pr 7 MERGED carol))")
+check "own: its pr field merged makes it stale" "$(jq -c '[.declarations[0] | .status, .stale_reason]' <<<"$r")" '["stale","merged"]'
+check "own: and teaches the author's id" "$(jq -c '[.people_learned[] | [.login, .slack]]' <<<"$r")" '[["alice","U1"]]'
+
+for_bob=$(msg U1 1796816000.000100 $'Agent of Bob\nBranch: `feat/b`\nPR: https://github.com/acme/shop/pull/10')
+r=$(build "$own_team" "[$withpr, $for_bob]" '{}' "$(jq -sc add <(pr 9 OPEN alice) <(pr 10 OPEN bob))")
+check "own: an id whose declarations lead to two logins is learned as neither" "$(jq -c '.people_learned' <<<"$r")" '[]'
+
+decl_a=$(jq -c '. + {reply_count: 3, latest_reply: "1796817500.000100"}' <<<"$(msg U1 1796817000.000100 $'Agent of Alice\nBranch: `feat/a`')")
+replies=$(jq -sc '{"1796817000.000100": .}' \
+  <(msg U2 1796817100.000100 'careful, this overlaps branch `fix/bob-csv` and https://github.com/acme/shop/pull/99 (merged yesterday)') \
+  <(msg U1 1796817200.000100 'also on branch `feat/a2`, not on branch `fix/c`') \
+  <(msg U1 1796817300.000100 'opened https://github.com/acme/shop/pull/98, which touches branch `fix/d`'))
+r=$(build "$own_team" "[$decl_a]" "$replies" "$(jq -sc add <(pr 99 MERGED bob) <(pr 98 MERGED alice))")
+check "replies: only the poster's, cut at a negation or overlap word" "$(jq -c '.declarations[0].branches' <<<"$r")" '["feat/a","feat/a2"]'
+check "replies: the poster's PR joins, another's does not" "$(jq -c '[.declarations[0].prs[].number]' <<<"$r")" '[98]'
+check "replies: a merged PR named only in a reply never makes it stale" "$(jq -c '.declarations[0].status' <<<"$r")" '"open"'
+
+# The forms labels take in practice: an elided French label, typographic
+# apostrophe, Slack italics, markdown bold.
+fr_team='{"repos": ["shop"], "labels": {"agent": ["agent de", "agent d\u0027", "agent d\u2019"], "branch": ["branche"]}, "slack": {"channel": "C000TEST"}}'
+r=$(build "$fr_team" "[$(msg U1 1796817000.000100 $'Agent d\'Alice\nBranche : `feat/a`'), $(msg U2 1796816000.000100 $'Agent d\xe2\x80\x99\xc3\x89milie\nZone : `api/`'), $(msg U3 1796815000.000100 $'Agent de Henri')]" '{}' '{}')
+check "labels: an elided agent label, plain and typographic" "$(jq -c '[.declarations[].quoted.agent_of]' <<<"$r")" '["Alice","Émilie","Henri"]'
+check "labels: the elided declaration's branch" "$(jq -c '.declarations[0].branches' <<<"$r")" '["feat/a"]'
+r=$(build "$own_team" "[$(msg U1 1796817000.000100 $'_Agent of_ Bob\n_Branch_: `feat/b`'), $(msg U2 1796816000.000100 $'**Agent of** Alice\n**Branch:** `feat/c`')]" '{}' '{}')
+check "labels: Slack italics and markdown bold" "$(jq -c '[.declarations[] | [.quoted.agent_of, .branches[0]]]' <<<"$r")" '[["Bob","feat/b"],["Alice","feat/c"]]'
+
+talk=$(jq -sc . <(msg U1 1796817000.000100 $'Branch dev is red since 9:00, do not rebase on it\nZone api/sav is frozen until Friday') \
+  <(msg U1 1796816000.000100 $'From what I see the build is broken.\nIntent of the freeze: none'))
+check "talk: lines that start with a field word are not a declaration" "$(build "$own_team" "$talk" '{}' '{}' | jq -c '.counts.declarations')" 0
+r=$(build "$own_team" "[$(msg U1 1796817000.000100 $'Agent of Bob\nBranch: dev is red'), $(msg U2 1796816000.000100 $'Agent of Carol\nBranch: not yet')]" '{}' '{}')
+check "talk: a trunk or a negation is never a declared branch" "$(jq -c '[.declarations[].branches]' <<<"$r")" '[[],[]]'
 
 # --- the setup check ---------------------------------------------------------------------
 

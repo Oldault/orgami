@@ -13,11 +13,18 @@ include "now";
 
 # English on purpose: a team's own words (French, or its own field names) come
 # from its team file, as `labels` or `slack.labels`, never from code.
+# `negations`, `overlap` and `signature` are not fields: the first two are the
+# words after which a reference is someone else's, the last a tool's sign-off.
 def slack_label_defaults:
   {agent: ["agent of"], branch: ["branch"], worktree: ["worktree"], zone: ["zone"],
+   pr: ["pr", "pull request"],
    intent: ["intent"], neighbours: ["neighbours", "neighbors"], from: ["from"],
    negations: ["not", "without", "except", "no"],
+   overlap: ["overlap", "overlaps", "overlapping", "touches", "conflicts with", "same as",
+             "neighbour", "neighbor", "neighbours", "neighbors"],
    signature: ["sent using", "sent with", "sent from", "posted using", "posted with"]};
+
+def _slack_not_fields: ["negations", "overlap", "signature"];
 
 def _slack_words:
   (if type == "string" then [.] elif type == "array" then [.[] | strings] else [] end)
@@ -37,11 +44,24 @@ def _slack_esc: gsub("(?<c>[.^$|?*+()\\[\\]{}\\\\])"; "\\\(.c)") | gsub("\\s+"; 
 
 # One regex per field word, longest first so `agent of` wins over a shorter
 # word that starts the same way.
+#
+# A field other than the agent needs its `:` or `=`, or a backticked value
+# straight after the word: without one, "Branch dev is red" or "From what I
+# see" in ordinary talk would be read as a field. "Agent of Alice" has none by
+# its nature, and the words are rare enough in talk not to need one.
+#
+# The closing half of Slack italics or markdown bold (`_Branch_:`, `**Agent
+# of**`) may follow the word; its opening half is a line's lead and already
+# gone. The word boundary is asked for only after a letter or digit: a word
+# ending in an apostrophe ("agent d'") is followed by a letter by design.
 def _slack_label_res($L):
-  [$L | to_entries[] | select(.key != "negations" and .key != "signature")
-   | .key as $k | .value[] | {k: $k, w: .}]
+  [$L | to_entries[] | select(.key as $k | any(_slack_not_fields[]; . == $k) | not)
+   | .key as $k | .value[] | {k: $k, w: gsub("’"; "'")}]
   | sort_by(-(.w | length))
-  | map(. + {re: ("^" + (.w | _slack_esc) + "(?![\\p{L}\\p{N}_])\\s*[:=]?\\s*(?<v>.*)$")});
+  | map(. + {re: ("^" + (.w | _slack_esc) + "[_*~]*"
+                  + (if .w | test("[\\p{L}\\p{N}]$") then "(?![\\p{L}\\p{N}_])" else "" end)
+                  + (if .k == "agent" then "\\s*(?:[:=][_*~]*)?\\s*" else "\\s*(?:[:=][_*~]*\\s*|(?=`))" end)
+                  + "(?<v>.*)$")});
 
 # --- markup ----------------------------------------------------------------------
 
@@ -85,8 +105,10 @@ def _slack_strip_lead:
 # Fields sit one per line, or on one line separated by · • or |.
 def _slack_segments: [split("\n")[] | splits("\\s+[·•|]\\s+") | _slack_strip_lead];
 
+# A typographic apostrophe is read as a plain one, so "Agent d’Émilie" meets
+# the label "agent d'".
 def _slack_label_of($res):
-  . as $s
+  gsub("’"; "'") as $s
   | first($res[] | . as $r | $s | capture($r.re; "i") | {k: $r.k, v: (.v // "")}) // null;
 
 # Text → {field: value}. A line with no label continues the field above it; the
@@ -116,12 +138,15 @@ def _slack_branch_ok:
   and test("^[A-Za-z0-9][A-Za-z0-9._/+@-]*$")
   and (test("\\.\\.|//|\\.lock$|/$|@\\{") | not);
 
-# The branch field: its backticked names, else its first word.
-def _slack_branches_of:
+# The branch field: its backticked names, else its first word. A first word
+# that is a negation ("Branch: not yet") or a trunk ("Branch: dev is red") is
+# talk about a branch, not the one being worked on; $drop holds those words.
+def _slack_branches_of($drop):
   (. // "") as $v
   | ($v | _slack_ticks) as $t
   | (if ($t | length) > 0 then $t
-     else [$v | splits("\\s+") | select(length > 0)][0:1] | map(sub("[.,;:)]+$"; "") | sub("^\\(+"; "")) end)
+     else [$v | splits("\\s+") | select(length > 0)][0:1] | map(sub("[.,;:)]+$"; "") | sub("^\\(+"; ""))
+          | map(select(ascii_downcase as $w | any($drop[]; . == $w) | not)) end)
   | map(sub("^refs/heads/"; "") | select(_slack_branch_ok));
 
 def _slack_clean_path:
@@ -136,6 +161,15 @@ def _slack_reply_branches($L):
   | [$L.branch[] | _slack_esc as $w
      | $t | match("(?:^|[^\\p{L}\\p{N}_])" + $w + "\\s*[:=]?\\s*`(?<b>[^`\\n]+)`"; "gi") | .captures[0].string
      | sub("^refs/heads/"; "") | select(_slack_branch_ok)];
+
+# A reply with every clause cut at its first negation or overlap word: in
+# "on `feat/b` too, not `fix/c`" or "this overlaps branch `fix/c`" what follows
+# the word is someone else's work, as in the zone field.
+def _slack_unnegated($words):
+  ($words | map(ascii_downcase | gsub("’"; "'") | _slack_esc) | join("|")) as $alt
+  | [gsub("’"; "'") | splits("[,;()\\n]|[.!?](?=\\s|$)")
+     | if $alt == "" then . else sub("(?:^|[^\\p{L}\\p{N}_])(?:" + $alt + ")(?![\\p{L}\\p{N}_]).*$"; ""; "i") end]
+  | join("\n");
 
 # The zone field → its paths. Only backticked tokens are paths. A negation word
 # (labels.negations) drops every token after it up to the end of its clause,
@@ -172,6 +206,8 @@ def _slack_ctx($in):
   ($in.cfg // {}) as $cfg
   | slack_labels($cfg) as $L
   | {L: $L, res: _slack_label_res($L),
+     cut: ($L.negations + $L.overlap + $L.neighbours),
+     drop: ([$L.negations[], ($cfg.trunks // [] | .[]? | strings)] | map(ascii_downcase)),
      org: $in.org, channel: $in.channel,
      workspace: (($in.workspace // "") | rtrimstr("/")),
      done: ((($cfg.slack // {}).done_reaction // "white_check_mark") | ltrimstr(":") | rtrimstr(":")),
@@ -196,11 +232,20 @@ def _slack_decls($in; redact):
      | select($plain | _slack_is_decl($c.res))
      | ($plain | redact) as $text
      | ($text | _slack_fields($c.res)) as $f
-     | ([$f | to_entries[] | select(.key != "neighbours") | .value] | join("\n")) as $own
+     # The declaration's own pull requests are the ones in the fields that say
+     # what it works on. `from`, `intent` and the preamble name work as context
+     # ("From: #7" on a port is somebody else's merged PR), and neighbours
+     # name other people's.
+     | ([$f.agent, $f.branch, $f.worktree, $f.pr] | map(strings) | join("\n")) as $own
      | ($c.prev[$m.ts] // null) as $p
      | ($in.replies // {})[$m.ts] as $fresh
+     # Only the poster's own replies (or the same bot's) add to what it works
+     # on: the others in the thread are mostly neighbours talking about theirs.
+     | ($m.bot_id // null) as $bot
      | ([($fresh // [])[] | select(type == "object" and .ts != $m.ts and (.text | type) == "string")
-         | .text | slack_decode($c.names) | redact]) as $rtexts
+         | select(if $bot != null then .bot_id == $bot
+                  else .bot_id == null and .user != null and .user == $m.user end)
+         | .text | slack_decode($c.names) | redact | _slack_unnegated($c.cut)]) as $rtexts
      | (if $fresh != null then
           {seen: ($m.latest_reply // null),
            branches: ([$rtexts[] | _slack_reply_branches($c.L)[]] | reduce .[] as $b ([]; if any(.[]; . == $b) then . else . + [$b] end)),
@@ -210,7 +255,7 @@ def _slack_decls($in; redact):
         elif $p != null and ($p.replies_read | type) == "object" then
           $p.replies_read + {unread: (($m.reply_count // 0) > 0 and $p.replies_read.seen != $m.latest_reply)}
         else {seen: null, branches: [], prs: [], last_epoch: null, unread: (($m.reply_count // 0) > 0)} end) as $rr
-     | ($f.branch | _slack_branches_of) as $own_br
+     | ($f.branch | _slack_branches_of($c.drop)) as $own_br
      | ($own | _slack_prs($c.org; $c.known; $c.aliases)) as $own_prs
      | ($m.ts | _slack_epoch) as $epoch
      | {id: "slack:\($c.channel):\($m.ts)",
@@ -274,9 +319,10 @@ def slack_pr_info($refs):
 
 # Everything the reader writes into slack.json but its envelope:
 # {declarations, people_learned, counts}. A declaration is done when the done
-# reaction is on it, and those are counted, not listed; it is stale when a pull
-# request it names is merged without that reaction, or nothing was said in its
-# thread for 24 h.
+# reaction is on it, and those are counted, not listed; it is stale when one of
+# its own pull requests (agent, branch, worktree or pr field) is merged without
+# that reaction, or nothing was said in its thread for 24 h. A pull request
+# only named in a reply never makes it stale.
 #
 # $in: {cfg, org, repos, channel, workspace, now, history, replies, prev,
 #       people, prinfo, reading}
@@ -286,14 +332,16 @@ def slack_build($in; redact):
   | ($in.reading // []) as $work
   | [_slack_decls($in; redact)[]
      | . as $d
-     | (any(.prs[]; $pi["\(.repo)#\(.number)"].state == "MERGED")) as $merged
+     | (any(.own_prs[]; $pi["\(.repo)#\(.number)"].state == "MERGED")) as $merged
      | .status = (if .done then "done"
                   elif $merged then "stale"
                   elif ($now - (.last_activity_epoch // $now)) > 86400 then "stale"
                   else "open" end)
      | .stale_reason = (if .status != "stale" then null elif $merged then "merged" else "quiet" end)] as $all
-  # A Slack id is learned only from a person's own post (never a bot's), and
-  # only when what it names leads to exactly one GitHub login.
+  # A Slack id is learned only from a person's own post (never a bot's), only
+  # when what it names leads to exactly one GitHub login, and only when no
+  # other declaration of the same id leads to another: a person posting for a
+  # teammate would otherwise be filed under the teammate's login.
   | ([$all | sort_by(.epoch // 0)[] | select(.slack_user != null)
       | . as $d
       | ([($d.own_prs[] | $pi["\(.repo)#\(.number)"].author),
@@ -301,6 +349,8 @@ def slack_build($in; redact):
          | map(select(type == "string" and (endswith("[bot]") | not))) | unique) as $logins
       | select(($logins | length) == 1)
       | {login: $logins[0], slack: $d.slack_user} + (if $d._profile_name != null then {name: $d._profile_name} else {} end)]
+     | ([group_by(.slack)[] | select((map(.login | ascii_downcase) | unique | length) > 1) | .[0].slack]) as $torn
+     | map(select(.slack as $s | any($torn[]; . == $s) | not))
      | reduce .[] as $p ({}; .[$p.login | ascii_downcase] = ((.[$p.login | ascii_downcase] // {}) + $p)) | [.[]]) as $people
   | {declarations: ([$all[] | select(.status != "done")
                      | del(._profile_name, .own_branches, .own_prs, .done)
