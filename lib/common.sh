@@ -407,3 +407,56 @@ orgami_brand_head() {
 orgami_brand_image() {
   printf '<img class="orgami-logo" width="32" height="32" alt="orgami" src="data:image/png;base64,%s">\n' "$(base64 <"$(dirname "${BASH_SOURCE[0]}")/../assets/logo-64.png" | tr -d '\r\n')"
 }
+
+# run_with_timeout <seconds> <command> [args...] — an external command with its
+# output passed through; its status, or 124 when the deadline killed it. macOS
+# has no timeout(1), so without one a watchdog does the killing, and is itself
+# killed the moment the command ends so no sleep outlives the call.
+run_with_timeout() {
+  local secs=$1 pid wd status flag
+  shift
+  if command -v timeout >/dev/null 2>&1; then
+    timeout "$secs" "$@"
+    return $?
+  fi
+  flag=$(mktemp)
+  "$@" &
+  pid=$!
+  (
+    sleep "$secs" &
+    s=$!
+    trap 'kill "$s" 2>/dev/null; exit 0' TERM
+    wait "$s" || exit 0
+    echo fired >"$flag"
+    kill "$pid" 2>/dev/null
+  ) >/dev/null 2>&1 &
+  wd=$!
+  status=0
+  wait "$pid" 2>/dev/null || status=$?
+  kill "$wd" 2>/dev/null || true
+  wait "$wd" 2>/dev/null || true
+  if [[ -s $flag ]]; then status=124; fi
+  rm -f "$flag"
+  return "$status"
+}
+
+# now_epoch — the clock, overridable so tests can fix it.
+now_epoch() {
+  if [[ ${ORGAMI_NOW_EPOCH-} =~ ^[0-9]+$ ]]; then
+    echo "$ORGAMI_NOW_EPOCH"
+  else
+    date +%s
+  fi
+}
+
+# git_fetch_age <dir> — seconds since that repository last fetched, from the
+# mtime of FETCH_HEAD in the common git dir (a linked worktree keeps none of
+# its own). Prints nothing when it never fetched.
+git_fetch_age() {
+  local dir=$1 common fh
+  common=$(git -C "$dir" rev-parse --git-common-dir 2>/dev/null) || return 0
+  [[ $common == /* ]] || common="$dir/$common"
+  fh="$common/FETCH_HEAD"
+  [[ -e $fh ]] || return 0
+  echo $(($(now_epoch) - $(file_mtime "$fh")))
+}

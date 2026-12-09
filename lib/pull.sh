@@ -16,10 +16,14 @@ gh_refuse_personal() {
 # One page of a search, or a death that says why there is none. gh exits
 # non-zero on a GraphQL error, and a response without `.data.search` would
 # otherwise be read as a week with nothing in it.
+# The query file and page size are optional: a caller with its own query
+# declares $first and passes both; with neither, the argv is the one pull_week
+# has always sent.
 pull_page() {
-  local q=$1 after=${2-} out err why
-  local args=(-F query="@$ROOT/lib/prs.graphql" -f q="$q")
+  local q=$1 after=${2-} qfile=${3:-$ROOT/lib/prs.graphql} size=${4-} out err why
+  local args=(-F query="@$qfile" -f q="$q")
   [[ -z $after ]] || args+=(-f after="$after")
+  [[ -z $size ]] || args+=(-F first="$size")
   err=$(mktemp)
   out=$(gh api graphql "${args[@]}" 2>"$err") || {
     why=$(head -1 "$err")
@@ -36,15 +40,15 @@ pull_page() {
 # One search query, every page of it, as a JSON array of pull requests on stdout.
 # `orgami daily` runs the same query shape over a single day.
 pull_search() {
-  local q=$1 after="null" page=0 nodes tmp all
+  local q=$1 qfile=${2-} size=${3-} after="null" page=0 nodes tmp all
   all=$(mktemp)
   echo '[]' >"$all"
 
   while :; do
     if [[ $after == "null" ]]; then
-      nodes=$(pull_page "$q") || { rm -f "$all"; return 1; }
+      nodes=$(pull_page "$q" "" "$qfile" "$size") || { rm -f "$all"; return 1; }
     else
-      nodes=$(pull_page "$q" "$after") || { rm -f "$all"; return 1; }
+      nodes=$(pull_page "$q" "$after" "$qfile" "$size") || { rm -f "$all"; return 1; }
     fi
 
     page=$((page + 1))
