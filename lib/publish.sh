@@ -220,21 +220,19 @@ cmd_publish() {
   # what the local reader is allowed to see.
   #
   # The present-tense reading (cache/now/) is never part of the map: it quotes
-  # people and expires in minutes. `orgami web` puts it in the local page, so
-  # once a reading exists the local page cannot be copied as it is. The copy
-  # that leaves carries the Now tab only when the org set now.publish.
+  # people and expires in minutes. `orgami web` puts it in the local page, and
+  # what that page holds cannot be told from the files on disk now: the reading
+  # it was drawn from may since have been deleted. So the local page is never
+  # copied; the copy that leaves is always rendered here, and carries the Now
+  # tab only when the org set now.publish.
   if [[ -f $DIR/map/orgami.html ]]; then
     local omit_live=0 omit_costs=0 with_now=0
     [[ $(cfg live_publish false) == true || ! -f $DIR/map/live.json ]] || omit_live=1
     [[ $(cfg publish_costs false) == true || ! -f $DIR/map/costs.json ]] || omit_costs=1
     jq -e '.now != null and .now.off != true and .now.publish == true' "$DIR/config.json" >/dev/null 2>&1 &&
       with_now=1
-    if [[ $omit_live == 0 && $omit_costs == 0 && $with_now == 0 && ! -f $DIR/cache/now/now.json ]]; then
-      cp -f "$DIR/map/orgami.html" "$dest/"
-    else
-      source "$ROOT/lib/web.sh"
-      WEB_OMIT_LIVE=$omit_live WEB_OMIT_COSTS=$omit_costs WEB_WITH_NOW=$with_now web_render "$dest/orgami.html"
-    fi
+    source "$ROOT/lib/web.sh"
+    WEB_OMIT_LIVE=$omit_live WEB_OMIT_COSTS=$omit_costs WEB_WITH_NOW=$with_now web_render "$dest/orgami.html"
   fi
   # One file per repository, named after it — and `.github` is a repository, so
   # its card is `.github.md`, which a `*.md` glob never matches. find's -name

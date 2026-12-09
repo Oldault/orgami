@@ -339,11 +339,16 @@ HTMLBODY
 <footer id="foot" aria-label="evidence key"></footer>
 <script id="data" type="application/json">
 HTMLBODY2
-    # `</script>` inside the data would end the block early. Escaping the slash
-    # keeps the JSON identical to a parser and inert to the HTML tokenizer —
-    # the same move html.sh makes, done with sed because the payload can run
-    # to megabytes and a bash substitution over that is slow.
-    sed 's|</|<\\/|g' "$payload"
+    # `</script>` inside the data would end the block early, and `<!--` then
+    # `<script` sends the tokenizer into a state where the block's own closing
+    # tag no longer ends it, so the app's scripts become data. Both start with
+    # `<`, and in JSON a `<` only ever sits inside a string, so every one is
+    # written as `\u003c`: the same value to JSON.parse, and nothing at all to
+    # the HTML tokenizer. Text from outside the map reaches the payload (a PR
+    # title, a branch name, a Slack line), so this cannot rely on the input.
+    # sed, because the payload can run to megabytes and a bash substitution
+    # over that is slow.
+    sed 's|<|\\u003c|g' "$payload"
     printf '</script>\n'
     for f in "$WEB_DIR"/*.js; do
       [[ -f $f ]] || continue

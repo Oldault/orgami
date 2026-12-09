@@ -51,8 +51,10 @@ set_config '.now = {repos: ["shop"], trunks: ["staging", "main", "dev"], hot: ["
                     people: [{name: "Alice", login: "alice"}, {name: "Bob", login: "bob"}]}'
 
 # A title that tries to close the data block and run, with both quote kinds,
-# and a declaration that tries to become markup.
-evil_title='</script><script>alert("t1")</script> it'"'"'s "fixed" & done'
+# and a declaration that tries to become markup. `<!--<script>` is the subtler
+# one: it puts the HTML tokenizer where the data block's own `</script>` no
+# longer closes it, and the app's scripts are swallowed as data.
+evil_title='</script><script>alert("t1")</script> it'"'"'s "fixed" & <!--<script> done'
 evil_decl='<img src=x onerror=alert(9)> starting on the invoices'
 mkdir -p "$DIR/cache/now"
 jq -n --arg title "$evil_title" --arg decl "$evil_decl" '
@@ -181,6 +183,10 @@ check "a hostile declaration survives whole in the data" \
   "$(jq -r '.unmatched[0].text' <<<"$v")" "$evil_decl"
 check "no raw closing tag from the reading reaches the page" \
   "$(grep -c '</script><script>alert' "$page" || true)" "0"
+check "no < at all inside the data block, so no tokenizer state can be entered" \
+  "$(data_of "$page" | grep -c '<' || true)" "0"
+check "the data block is followed by the app's scripts, each its own element" \
+  "$(awk '/<script id="data"/{d=1; next} d && /^<\/script>$/{print "closed"; exit} d && /<script/{print "swallowed"; exit}' "$page")" "closed"
 check "outside the data block, no hostile markup at all" \
   "$(markup_of "$page" | grep -cE 'onerror=alert|alert\("t1"\)' || true)" "0"
 check "the view draws people's words as text, marked as quoted" \
@@ -249,8 +255,17 @@ if [[ -n $node ]]; then
     walk(root);
     const bad = hrefs.filter(u => !/^(https:\/\/|#)/.test(u));
     process.stdout.write(bad.length + " " + (hrefs.filter(u => u.startsWith("https://")).length > 0));
+    /* The same page is pushed under now.publish, so nothing drawn may claim
+       the reading never leaves the machine. */
+    const text = [];
+    const words = x => { if (Array.isArray(x)) return x.forEach(words);
+                         if (typeof x === "string") text.push(x);
+                         else if (x && typeof x === "object") words(x.kids); };
+    words(root);
+    process.stdout.write(" " + /never (committed|published)|stays on the machine/i.test(text.join(" ")));
   ' lib/web/80-now.js)
-  check "a non-web URL in the reading is drawn as text, never as a link" "$links" "0 true"
+  check "a non-web URL in the reading is drawn as text, never as a link" "${links% *}" "0 true"
+  check "the tab claims nothing about where the reading goes" "${links##* }" "false"
 else
   echo "skip the tab registration check: no node"
 fi
@@ -289,6 +304,20 @@ check "and leaves the local page as orgami web wrote it" "$(data_of "$page" | jq
 jq '.now.publish = true' "$DIR/config.json" >"$DIR/config.tmp" && mv "$DIR/config.tmp" "$DIR/config.json"
 publish
 check "publish under now.publish carries the reading" "$(data_of "$published" | jq -r '.views.now.generated')" "2026-12-09T11:57:00Z"
+grep -q 'STUB GIT REFUSED A PUSH' "$scratch/publish.err" && { echo "FAIL publish reached a push" >&2; fail=1; }
+
+# The local page from `orgami web` holds the reading. Once the reading is gone
+# and nothing else forces a render (no live.json, no costs.json, now.publish
+# unset), the files on disk no longer say what that page holds: publish must
+# still render its own copy rather than copy the local one.
+set_config '.now = {repos: ["shop"], trunks: ["staging", "main", "dev"]}'
+bash -c 'set -euo pipefail; ROOT=$PWD; source lib/common.sh; source lib/web.sh; cmd_web' >/dev/null 2>&1
+check "orgami web wrote the reading into the local page" "$(grep -c 'feat/sav/rbac' "$page" || true)" "1"
+rm -f "$DIR/cache/now/now.json" "$DIR/map/live.json" "$DIR/map/costs.json"
+publish
+check "with the reading deleted, publish still renders a copy without it" \
+  "$(data_of "$published" | jq -c '.views.now.off') $(grep -c 'feat/sav/rbac' "$published" || true)" "true 0"
+check "and the local page is left as it was" "$(grep -c 'feat/sav/rbac' "$page" || true)" "1"
 grep -q 'STUB GIT REFUSED A PUSH' "$scratch/publish.err" && { echo "FAIL publish reached a push" >&2; fail=1; }
 
 ((fail == 0)) || exit 1
