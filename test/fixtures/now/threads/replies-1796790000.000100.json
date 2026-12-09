@@ -1,0 +1,10 @@
+{"ok": true, "messages": [
+  {"type": "message", "user": "U000A", "ts": "1796790000.000100",
+   "text": "agent of <@U000A>\nbranch: `fix/cart/tax`\nzone: `api/cart/`\nintent: fix VAT rounding on invoices"},
+  {"type": "message", "user": "U000B", "ts": "1796791000.000200",
+   "text": "the tax table is cached for 24 h by the pricing service, so a rate change shows up the next day. I tested with SECRET_PLACEHOLDER"},
+  {"type": "message", "user": "U000C", "ts": "1796800000.000400",
+   "user_profile": {"real_name": "Carol Doe", "display_name": "carol"},
+   "text": "decided with <@U000A>: rounding happens per line, not per order, because invoices must match the till &amp; the export"},
+  {"type": "message", "user": "U000A", "ts": "1796795000.000300", "text": "ok, thanks"}
+]}

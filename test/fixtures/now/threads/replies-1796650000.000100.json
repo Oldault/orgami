@@ -1,0 +1,6 @@
+{"ok": true, "messages": [
+  {"type": "message", "user": "U000A", "ts": "1796650000.000100",
+   "text": "agent of <@U000A>\nbranch: `fix/ci/flaky`\nzone: `api/tests/`\nintent: find the flaky checkout test"},
+  {"type": "message", "user": "U000B", "ts": "1796660000.000200", "text": "is it still flaky?"},
+  {"type": "message", "user": "U000A", "ts": "1796700000.000300", "text": "could not reproduce, leaving it"}
+]}

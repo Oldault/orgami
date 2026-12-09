@@ -1,0 +1,5 @@
+{"ok": true, "messages": [
+  {"type": "message", "user": "U000A", "ts": "1796760000.000100",
+   "text": "agent of <@U000A>\nbranch: `chore/deploy/key`\nintent: rotate the deploy key"},
+  {"type": "message", "user": "U000B", "ts": "1796761000.000100", "text": "the deploy key lives in the vault under shop/deploy, never in the repo"}
+]}
