@@ -17,9 +17,11 @@ NEAR_USAGE='orgami near [<path>...] [--repo R] [--base B] [--staged] [--file P] 
                    [--hook [--alert] | --brief | --line]'
 
 # _near_rel <toplevel> <cwd prefix> <path>... — the paths relative to the
-# toplevel, as a JSON array. A path outside the checkout is dropped.
+# toplevel, as a JSON array. A path outside the checkout is dropped. A
+# directory keeps a trailing slash, so near.jq matches the files under it and
+# not the bare name, which no file path ever equals.
 _near_rel() {
-  local top=$1 prefix=$2 p d
+  local top=$1 prefix=$2 p d r
   shift 2
   local -a out=()
   for p in "$@"; do
@@ -31,17 +33,20 @@ _near_rel() {
         [[ -n $d ]] && p=$d/$(basename "$p")
       fi
       [[ $p == "$top"/* ]] || continue
-      out+=("${p#"$top"/}")
+      r=${p#"$top"/}
     else
-      out+=("$prefix$p")
+      r=$prefix$p
     fi
+    [[ $r != */ && -d $top/$r ]] && r+=/
+    out+=("$r")
   done
   jq -nc '[$ARGS.positional[]
+           | endswith("/") as $dir
            | reduce split("/")[] as $s ([];
                if $s == "" or $s == "." then .
                elif $s == ".." then (if length == 0 then [".."] else .[:-1] end)
                else . + [$s] end)
-           | select(length > 0 and .[0] != "..") | join("/")] | unique' --args "${out[@]}"
+           | select(length > 0 and .[0] != "..") | join("/") + (if $dir then "/" else "" end)] | unique' --args "${out[@]}"
 }
 
 # _near_nul_json — NUL-separated names on stdin to a JSON array.
@@ -82,6 +87,34 @@ _near_ref() {
   fi
 }
 
+# near_fetch_age <dir> <trunk> — seconds since origin/<trunk> was last brought
+# in: FETCH_HEAD's time when the last fetch named that branch, else the time
+# the remote ref last moved, else FETCH_HEAD's time. FETCH_HEAD alone dates the
+# last fetch of anything, which may not have touched this trunk at all.
+near_fetch_age() {
+  local dir=$1 t=$2 common fh rl line
+  local -a f=()
+  common=$(git -C "$dir" rev-parse --git-common-dir 2>/dev/null) || return 0
+  [[ $common == /* ]] || common="$dir/$common"
+  fh=$common/FETCH_HEAD
+  if [[ -f $fh ]] && grep -qF -- $'\t'"branch '$t' of " "$fh"; then
+    echo $(($(now_epoch) - $(file_mtime "$fh")))
+    return 0
+  fi
+  # The reflog file is read, not `git log -g`: the hook runs no git log. Its
+  # last line is "<old> <new> <who> <epoch> <tz>\t<message>".
+  rl=$common/logs/refs/remotes/origin/$t
+  if [[ -f $rl ]]; then
+    line=$(tail -n 1 "$rl")
+    read -r -a f <<<"${line%%$'\t'*}"
+    if ((${#f[@]} >= 2)) && [[ ${f[${#f[@]}-2]} =~ ^[0-9]+$ ]]; then
+      echo $(($(now_epoch) - ${f[${#f[@]}-2]}))
+      return 0
+    fi
+  fi
+  git_fetch_age "$dir"
+}
+
 # _near_main <mode> <base flag> <repo flag> <file> <staged> <refresh> <timeout> [paths...]
 # Mode is text, brief, json, line, hook or alert. Hook and alert run inside a
 # subshell whose every failure is silence, so a die here is the "say nothing"
@@ -89,7 +122,7 @@ _near_ref() {
 _near_main() {
   local mode=$1 base_flag=$2 repo_flag=$3 file=$4 staged=$5 refresh=$6 timeout=$7
   shift 7
-  local hook=false wd=$PWD top slug owner rname repo branch prefix
+  local hook=false wd=$PWD top slug owner rname here co repo branch prefix
   local info pr_base trunks t base="" base_source=none base_ref="" base_sha="" behind="" fetch_age
   local best="" best_n="" lr n_behind n_ahead max_ahead paths cochange=null hot='[]' ws=null hf
   local age max facts people result
@@ -105,17 +138,29 @@ _near_main() {
   top=$(git -C "$wd" rev-parse --show-toplevel 2>/dev/null) || die "$outside"
   slug=$(now_origin_slug "$top") || die "$outside"
   owner=${slug%%/*}
-  rname=${repo_flag:-${slug#*/}}
-  now_pick_company "$rname" "$owner" || true
+  rname=${slug#*/}
+  now_pick_company "${repo_flag:-$rname}" "$owner" || true
   now_load
   now_require
   [[ $(tr '[:upper:]' '[:lower:]' <<<"$ORG") == "$(tr '[:upper:]' '[:lower:]' <<<"$owner")" ]] || die "$outside"
-  repo=$(now_canonical_repo "$rname") || die "$outside"
+  here=$(now_canonical_repo "$rname" 2>/dev/null) || here=""
+  repo=$(now_canonical_repo "${repo_flag:-$rname}") || die "$outside"
   jq -e --arg r "$repo" 'any(.[]; . == $r)' <<<"$(now_repos)" >/dev/null || die "$outside"
+  # --repo naming another repository answers from that repository's own
+  # checkout: its branch, base and paths, never this one's matched against
+  # somebody else's pull requests.
+  if [[ $repo != "$here" ]]; then
+    co=$(now_checkout "$repo") ||
+      die "--repo $repo: this is a checkout of $rname, and no checkout of $repo is known — run near inside one, or: orgami now --setup --checkout $repo=<path>"
+    top=$(git -C "$co" rev-parse --show-toplevel 2>/dev/null) && slug=$(now_origin_slug "$top") &&
+      [[ $(now_canonical_repo "${slug#*/}" 2>/dev/null) == "$repo" ]] ||
+      die "--repo $repo: $co is not a checkout of $repo — fix it with: orgami now --setup --checkout $repo=<path>"
+    wd=$top
+  fi
 
   branch=$(git -C "$top" rev-parse --abbrev-ref HEAD 2>/dev/null) || branch=""
   [[ $branch == HEAD ]] && branch=""
-  _near_record_checkout "$repo" "$top"
+  [[ $repo == "$here" ]] && _near_record_checkout "$repo" "$top"
 
   if [[ $refresh == true ]]; then
     (_now_refresh false "$timeout" true text '{}') ||
@@ -179,23 +224,25 @@ _near_main() {
   else
     behind=""
   fi
-  fetch_age=$(git_fetch_age "$top")
+  if [[ $base_ref == refs/remotes/* ]]; then fetch_age=$(near_fetch_age "$top" "$base"); else fetch_age=$(git_fetch_age "$top"); fi
 
   # The paths: named ones, one file, the index, or everything this branch
-  # changed since its base plus what is not committed yet.
+  # changed since its base plus what is not committed yet. --no-renames lists
+  # a moved file under both names: work still editing the old one is a
+  # rename/edit conflict, not a stranger.
   prefix=$(git -C "$wd" rev-parse --show-prefix 2>/dev/null) || prefix=""
   if [[ -n $file ]]; then
     if [[ $file == /* ]]; then paths=$(_near_rel "$top" "" "$file"); else paths=$(_near_rel "$top" "$prefix" "$file"); fi
   elif (($#)); then
     paths=$(_near_rel "$top" "$prefix" "$@")
   elif [[ $staged == true ]]; then
-    paths=$(git -C "$top" diff --cached --name-only -z 2>/dev/null | _near_nul_json)
+    paths=$(git -C "$top" diff --cached --no-renames --name-only -z 2>/dev/null | _near_nul_json)
   else
     paths=$({
       if [[ -n $base_sha ]]; then
-        git -C "$top" diff --name-only -z "$base_sha" 2>/dev/null || true
+        git -C "$top" diff --no-renames --name-only -z "$base_sha" 2>/dev/null || true
       else
-        git -C "$top" diff --name-only -z HEAD 2>/dev/null || true
+        git -C "$top" diff --no-renames --name-only -z HEAD 2>/dev/null || true
       fi
       git -C "$top" ls-files -z -o --exclude-standard 2>/dev/null || true
     } | _near_nul_json)

@@ -99,7 +99,9 @@ def _nr_view:
   # My paths: the hot ones never make a neighbour, they make the registries line.
   | [$paths[] | select(now_is_hot($c; $H) | not)] as $mycold
   | [$paths[] | select(now_is_hot($c; $H))] as $myhot
-  | (reduce $mycold[] as $p ({}; .[$p] = true)) as $myset
+  | (reduce ($mycold[] | select(endswith("/") | not)) as $p ({}; .[$p] = true)) as $myset
+  # A directory I named (near.sh keeps its trailing slash) holds every file under it.
+  | [$mycold[] | select(endswith("/"))] as $mydirs
   # A zone every piece of work in the repo is in (a single-package repo's src,
   # a top-level file's (root)) says nothing about meeting anyone.
   | ([$items[] | select(.cold_files | length > 0)]) as $withfiles
@@ -115,7 +117,7 @@ def _nr_view:
 
   | def ismine: .id as $id | any($mine[]; . == $id);
     def aimed: $base == null or .base == $base;
-    def shared: [.cold_files[] | select($myset[.] == true)];
+    def shared: [.cold_files[] | . as $p | select($myset[$p] == true or any($mydirs[]; . as $d | $p | startswith($d)))];
     def touching($k): [$items[] | select(.kind == $k and (ismine | not)) | . + {shared: shared} | select(.shared | length > 0)];
 
   ([$items[] | select(ismine)
@@ -135,9 +137,10 @@ def _nr_view:
   | ([($cc.files // [])[]? | .path | strings]) as $ccpaths
   # Registries: hot files among my paths or what usually changes with them,
   # open in other work that is not listed above. Ports, promotions and idle
-  # work have their own lines.
+  # work have their own lines. A peer aimed at another trunk never merges where
+  # I do (the trunks share no history), so nobody rebases on it.
   | ([$myhot[], ($ccpaths[] | select(now_is_hot($c; $H)))] | unique) as $hotset
-  | ([$items[] | select((.kind == "peer" or .kind == "stack") and (.id as $id | any($placed[]; . == $id) | not))
+  | ([$items[] | select(((.kind == "peer" and aimed) or .kind == "stack") and (.id as $id | any($placed[]; . == $id) | not))
       | . + {hot_shared: ([.files[] | . as $p | select(any($hotset[]; . == $p))] | unique)}
       | select(.hot_shared | length > 0)]) as $reg
   | (if ($reg | length) == 0 then null else {files: ([$reg[].hot_shared[]] | unique), work: $reg} end) as $registries

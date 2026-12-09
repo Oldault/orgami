@@ -408,6 +408,67 @@ has "--refresh: says the refresh did not finish" "$err" "the refresh did not fin
 check "--refresh: the reading is untouched" "$(cat "$NOWD/now.json")" "$before"
 has "--refresh: it did try GitHub" "$(cat "$GH_LOG")" "gh api"
 
+# --- a directory, a rename, another trunk's registries, --repo, the trunk's own fetch -------------
+
+# A named directory holds the files under it: #301 edits api/sav/export.ts.
+run "$SHOP" api/sav --json
+check "directory: kept as a directory" "$(jq -c .facts.paths <<<"$out")" '["api/sav/"]'
+check "directory: a file inside it is a shared file" "$(jq -c '[.same_files[] | select(.number == 301) | .shared]' <<<"$out")" \
+  '[["api/sav/export.ts","api/sav/rbac.ts"]]'
+
+# A committed rename lists the old path too, so work editing it is found.
+rgit -C "$SHOP" worktree add -q -b ren/x "$tmp/ren" origin/staging 2>/dev/null
+rgit -C "$tmp/ren" mv api/sav/export.ts api/sav/moved.ts
+rgit -C "$tmp/ren" -c user.name=alice -c user.email=alice@acme.test commit -q -m move
+run "$tmp/ren" --json
+check "rename: both names" "$(jq -c '[.facts.paths[] | select(startswith("api/sav/"))]' <<<"$out")" \
+  '["api/sav/export.ts","api/sav/moved.ts"]'
+has "rename: the work on the old name is a neighbour" "$(jq -c '[.same_files[].number]' <<<"$out")" "301"
+rgit -C "$SHOP" worktree remove --force "$tmp/ren"
+
+# A hot file open in a PR aimed at another trunk: no rebase between them.
+jq '(.work[] | select(.number == 308) | .base) = "main"' "$fx/reading.json" >"$NOWD/now.json"
+run "$SHOP" --json
+check "registries: only work aimed at my base" "$(jq -c '[.registries.work[].number]' <<<"$out")" '[309]'
+run "$SHOP" --hook
+has "registries, hook: only work aimed at my base" "$out" "registries also open in #309 ·"
+cp "$fx/reading.json" "$NOWD/now.json"
+
+# --repo naming another watched repository reads that repository's checkout,
+# and never records this one as its checkout.
+cp "$ORGAMI_HOME/acme/config.json" "$tmp/config.bak"
+jq '.now.repos += ["api"]' "$tmp/config.bak" >"$ORGAMI_HOME/acme/config.json"
+run "$SHOP" --repo api --json
+check "--repo elsewhere, no checkout: exits 1" "$rc" 1
+has "--repo elsewhere, no checkout: says how to set one" "$err" "orgami now --setup --checkout api=<path>"
+check "--repo elsewhere: shop is not recorded as api" "$(jq -r '.api // "none"' "$NOWD/checkouts.json")" none
+rgit init -q -b main "$tmp/api"
+rgit -C "$tmp/api" remote add origin "$tmp/remotes/acme/api.git"
+echo x >"$tmp/api/index.ts"
+rgit -C "$tmp/api" add index.ts
+rgit -C "$tmp/api" -c user.name=bob -c user.email=bob@acme.test commit -q -m init
+jq --arg co "$SHOP" '.now.repos += ["api"] | .now.checkouts = {api: $co}' "$tmp/config.bak" >"$ORGAMI_HOME/acme/config.json"
+run "$SHOP" --repo api --json
+check "--repo elsewhere, a checkout of another repo: exits 1" "$rc" 1
+has "--repo elsewhere, a checkout of another repo: says so" "$err" "is not a checkout of api"
+jq --arg co "$tmp/api" '.now.repos += ["api"] | .now.checkouts = {api: $co}' "$tmp/config.bak" >"$ORGAMI_HOME/acme/config.json"
+run "$SHOP" --repo api --json
+check "--repo elsewhere: answers from that checkout" "$(jq -c '[.repo, .branch, .facts.toplevel]' <<<"$out")" \
+  "$(jq -nc --arg t "$(cd "$tmp/api" && pwd -P)" '["api", "main", $t]')"
+cp "$tmp/config.bak" "$ORGAMI_HOME/acme/config.json"
+
+# The fetch age is the base trunk's own: the last fetch named another branch,
+# so origin/staging is as old as its last move, three days ago.
+cp "$fh" "$tmp/FETCH_HEAD.bak"
+printf '%s\t\tbranch %s of %s\n' "$base_sha" "'other'" "$ORIGIN" >"$fh"
+staging_sha=$(rgit -C "$SHOP" rev-parse refs/remotes/origin/staging)
+rgit -C "$SHOP" update-ref -d refs/remotes/origin/staging
+GIT_COMMITTER_DATE="@$((NOW - 3 * day)) +0000" rgit -C "$SHOP" update-ref refs/remotes/origin/staging "$staging_sha"
+run "$SHOP" --json
+check "fetch age: the base trunk's own" "$(jq -r .facts.fetch_age <<<"$out")" $((3 * day))
+cp "$tmp/FETCH_HEAD.bak" "$fh"
+touch -d "@$((NOW - 7200))" "$fh" 2>/dev/null || touch -t "$(date -u -r $((NOW - 7200)) +%Y%m%d%H%M.%S)" "$fh"
+
 # --- near.jq alone: brief, whole-repo zones, nothing found ---------------------------------------
 
 small=$(jq -n '
