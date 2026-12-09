@@ -139,12 +139,14 @@ now_log_update() {
 
 # _now_log_bound <cutoff> <max> — no line older than the cutoff, and only the
 # newest <max> commits. A commit's lines sit together, so a change of sha is a
-# new commit.
+# new commit. It reads to the end rather than exit at the cap: it is fed by a
+# pipe, and quitting early would kill the writer with SIGPIPE, which pipefail
+# turns into a failed refresh once the kept log outgrows the pipe buffer.
 _now_log_bound() {
   awk -F '\t' -v cutoff="$1" -v max="$2" '
-    $3 < cutoff { next }
-    $1 != last { if (++n > max) exit; last = $1 }
-    { print }
+    $3 < cutoff || n > max { next }
+    $1 != last { n++; last = $1 }
+    n <= max { print }
   '
 }
 

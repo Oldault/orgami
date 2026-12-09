@@ -167,6 +167,45 @@ check "rebuild head" "$(jq -r .head "$meta")" "$r1"
 check "rebuild commits" "$(jq .commits "$meta")" 15
 check "rebuild drops old head" "$(grep -c "^$n2" "$tsv" || true)" 0
 
+# --- Extend a log past the pipe buffer, at the cap, under errexit --------------
+# A kept log far larger than 64KB, a cap below its size and one new commit on
+# the trunk. The bound must read to the end: if it quit at the cap, the writer
+# feeding it would die of SIGPIPE and pipefail would abort the refresh. A
+# separate bash, because errexit is ignored in a subshell tested with ||.
+ext="$tmp/ext"
+mkdir -p "$ext"
+awk -v now="$NOW" 'BEGIN {
+  for (i = 1; i <= 50000; i++)
+    printf "%040d\tu%d@acme.test\t%d\tsrc/f%d.ts\n", int(i / 4) + 1, i % 7, now - 3600 - int(i / 4), i % 4
+}' >"$ext/log-shop-main.tsv"
+jq -n --arg head "$s14" '{trunk: "main", head: $head, commits: 12500}' >"$ext/log-shop-main.meta.json"
+status=0
+NOW_LOG_MAX_COMMITS=10 bash -c 'set -euo pipefail; source lib/common.sh; source lib/now_log.sh
+  now_log_update "$1" shop main "$2"' _ "$CO" "$ext" 2>/dev/null || status=$?
+check "big extend status" "$status" 0
+check "big extend commits" "$(jq .commits "$ext/log-shop-main.meta.json")" 10
+check "big extend head" "$(jq -r .head "$ext/log-shop-main.meta.json")" "$r1"
+check "big extend newest first" "$(head -1 "$ext/log-shop-main.tsv" | cut -f1)" "$r1"
+
+# --- Hot share: five authors is not enough below 3% of the commits ----------------
+# 199 kept commits plus the new one make 200 in the last 30 days. above.ts sits
+# in 6 of them (3%) and below.ts in 5 (2.5%), each by five people.
+share="$tmp/share"
+mkdir -p "$share"
+awk -v now="$NOW" 'BEGIN {
+  for (i = 1; i <= 199; i++) {
+    sha = sprintf("%040d", i); t = now - 3600 * i; who = "u" (i % 5) "@acme.test"
+    printf "%s\t%s\t%d\tsrc/f%d.ts\n", sha, who, t, i
+    if (i <= 6) printf "%s\t%s\t%d\tabove.ts\n", sha, who, t
+    if (i > 6 && i <= 11) printf "%s\t%s\t%d\tbelow.ts\n", sha, who, t
+  }
+}' >"$share/log-shop-main.tsv"
+jq -n --arg head "$s14" '{trunk: "main", head: $head, commits: 199}' >"$share/log-shop-main.meta.json"
+now_log_update "$CO" shop main "$share"
+check "share total" "$(jq .commits "$share/log-shop-main.meta.json")" 200
+check "share hot paths" "$(jq -c 'map(.path)' "$share/hot-shop-main.json")" '["above.ts"]'
+check "share hot entry" "$(jq -c '.[0] | [.authors, .commits, .share]' "$share/hot-shop-main.json")" '[5,6,0.03]'
+
 # --- No origin/<trunk>: nothing written, status 0 --------------------------------
 none="$tmp/none"
 now_log_update "$CO" shop develop "$none" 2>/dev/null
