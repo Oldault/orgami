@@ -228,6 +228,29 @@ if [[ -n $node ]]; then
     process.stdout.write(run({ generated: null, off: true }) + " " + run({ generated: null, missing: "x" }) + " " + run({ generated: "t" }));
   ' lib/web/80-now.js)
   check "the tab: none when off, registered when missing or read" "$reg" "none now now"
+
+  # Lay the real view out against a stub DOM, with a javascript: URL in a PR
+  # link and in a declaration's permalink: neither may become a link, and every
+  # https evidence link still does.
+  links=$(jq -c '.zones[0].work[0].url = "javascript:alert(1)"
+                 | .unmatched[0].url = " JaVaScRiPt:alert(2)"' <<<"$v" | "$node" -e '
+    const fs = require("fs"), src = fs.readFileSync(process.argv[1], "utf8");
+    const view = JSON.parse(fs.readFileSync(0, "utf8"));
+    const node = (tag, attrs, kids) => ({ tag, attrs: attrs || {}, kids, append(...k) { this.kids.push(...k); } });
+    const h = (tag, attrs, ...kids) => node(tag, attrs, kids);
+    let tab;
+    const web = { h, data: { views: { now: view } }, register: v => { tab = v; }, freshness: () => node("p", {}, []) };
+    new Function("web", src)(web);
+    const root = node("div", {}, []);
+    tab.render(root, view);
+    const hrefs = [];
+    const walk = x => { if (Array.isArray(x)) return x.forEach(walk);
+                        if (x && typeof x === "object") { if (x.tag === "a") hrefs.push(String(x.attrs.href)); walk(x.kids); } };
+    walk(root);
+    const bad = hrefs.filter(u => !/^(https:\/\/|#)/.test(u));
+    process.stdout.write(bad.length + " " + (hrefs.filter(u => u.startsWith("https://")).length > 0));
+  ' lib/web/80-now.js)
+  check "a non-web URL in the reading is drawn as text, never as a link" "$links" "0 true"
 else
   echo "skip the tab registration check: no node"
 fi
