@@ -34,6 +34,25 @@
 [data-view="now"] .tag.warn { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 40%, var(--line)); }
 [data-view="now"] ul.overlaps { font-size: 12px; color: var(--muted); margin-top: 6px; }
 
+/* A phone has no room for six columns, and the scroll box's overlay scrollbar
+   hides that the words column is there at all: each row stacks instead, who
+   and work, then kind, age and files, then the notes across the full width. */
+@media (max-width: 640px) {
+  [data-view="now"] table.work thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  [data-view="now"] table.work, [data-view="now"] table.work tbody { display: block; }
+  [data-view="now"] table.work tr {
+    display: grid; grid-template-columns: max-content max-content max-content minmax(0, 1fr);
+    align-items: baseline; gap: 2px 12px; padding: 8px 0; border-bottom: 1px solid var(--line);
+  }
+  [data-view="now"] table.work tr:last-child { border-bottom: 0; }
+  [data-view="now"] table.work td { display: block; padding: 0; border-bottom: 0; text-align: left; min-width: 0; overflow-wrap: anywhere; }
+  [data-view="now"] table.work td:nth-child(2) { grid-column: 2 / -1; }
+  [data-view="now"] table.work td.age::before { content: attr(data-label) " "; color: var(--faint); }
+  [data-view="now"] table.work td.notes { grid-column: 1 / -1; margin-top: 2px; }
+  [data-view="now"] table.work tr.overlap { box-shadow: inset 3px 0 0 var(--warn); padding-left: 8px; }
+  [data-view="now"] table.work tr.overlap td:first-child { box-shadow: none; padding-left: 0; }
+}
+
 /* --- people's words: quoted, attributed, never a fact -------------------- */
 [data-view="now"] .quoted { color: var(--ink); }
 [data-view="now"] .quoted q { font-style: italic; }
