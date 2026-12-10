@@ -154,7 +154,7 @@ _where_local() {
     | ([$c[] | select(.paths) | .paths[]] | unique) as $paths
     | .merges = $merges
     | .missing_local = [$c[] | select(.missing) | .c]
-    | .units = [(.commits // .candidates)[] | . as $x | select(any($merges[]; . == $x) | not)]
+    | .units = [(if (.commits // []) == [] then .candidates else .commits end)[] | . as $x | select(any($merges[]; . == $x) | not)]
     | .named = ([$c[] | .c as $k | (.named // [])[] | {candidate: $k, sha: .}] + (.named // []) | unique)
     | if ($paths | length) > 0 then .paths = $paths else . end' <<<"$subject"
 }
@@ -232,14 +232,22 @@ _where_subject() {
       _where_git rev-list --no-merges --max-count="$max_ahead" "refs/remotes/origin/$best..$tip"
     )
   fi
-  ((${#own[@]})) || own=("$tip")
+  # A branch already merged into its base has no work of its own left, but
+  # its tip still answers for it on the other trunks. `ahead` is the count the
+  # header states: a fallback candidate is not a commit beyond the base.
+  local -a cands=("${own[@]}")
+  ((${#cands[@]})) || cands=("$tip")
   printf '%s\n' "${own[@]}" >"$WHERE_TMP/own"
-  for c in "${own[@]}"; do _where_git diff-tree --no-commit-id --name-only -r --root "$c"; done |
-    jq -Rsc --arg ref "${ref#origin/}" --arg tip "$tip" --arg base "$best" --rawfile own "$WHERE_TMP/own" \
-      --argjson start "$(_where_git log -1 --format=%ct "${own[${#own[@]}-1]}")" --argjson max "$max_ahead" '
+  printf '%s\n' "${cands[@]}" >"$WHERE_TMP/cands"
+  for c in "${cands[@]}"; do _where_git diff-tree --no-commit-id --name-only -r --root "$c"; done |
+    jq -Rsc --arg ref "${ref#origin/}" --arg tip "$tip" --arg base "$best" --arg ahead "${bestn:-}" \
+      --rawfile own "$WHERE_TMP/own" --rawfile cands "$WHERE_TMP/cands" \
+      --argjson start "$(_where_git log -1 --format=%ct "${cands[${#cands[@]}-1]}")" --argjson max "$max_ahead" '
     ($own | split("\n") | map(select(length > 0))) as $own
+    | ($cands | split("\n") | map(select(length > 0))) as $cands
     | {kind: "branch", ref: $ref, sha: $tip, base: (if $base == "" then null else $base end), max_ahead: $max,
-       tips: [$tip], candidates: $own, commits: $own, paths: (split("\n") | map(select(length > 0)) | unique),
+       ahead: (if $ahead == "" then null else ($ahead | tonumber) end),
+       tips: [$tip], candidates: $cands, commits: $own, paths: (split("\n") | map(select(length > 0)) | unique),
        start: $start}'
 }
 

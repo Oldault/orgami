@@ -282,6 +282,9 @@ has "sha: same patch on main" "$out" "  main     same patch   ${B1P:0:7}"
 check "sha: no gh call" "$(grep -c 'pr view' "$GH_LOG")" "$views"
 
 run_in "$co" feat/c --no-fetch
+# Merged whole into staging, so nothing is beyond it: the tip stands in for the
+# branch on the other trunks, but it is no commit of its own to count.
+has "merged branch: nothing beyond its base" "$out" "branch feat/c at ${C1:0:7}, no commits beyond origin/staging"
 has "branch: on staging" "$out" "  staging  on it        ${C1:0:7} is an ancestor of origin/staging"
 has "branch: not on main" "$out" "  main     not found"
 

@@ -156,7 +156,10 @@ def _w_header:
     else "#\(.number) open against \(.base), not merged" end
   elif .kind == "sha" then "commit \(.sha | _w7)"
   else "branch \(.ref) at \(.sha | _w7)"
-       + (if .base != null then ", \(.commits | length) commit\(if (.commits | length) == 1 then "" else "s" end) beyond origin/\(.base)"
+       + (if .base != null then
+            (.ahead // (.commits | length)) as $n
+            | if $n == 0 then ", no commits beyond origin/\(.base)"
+              else ", \($n) commit\(if $n == 1 then "" else "s" end) beyond origin/\(.base)" end
           else ", base unknown (no trunk within \(.max_ahead // 100) commits), so only its tip is compared" end)
   end;
 
