@@ -51,7 +51,7 @@ function heading(th, state) {
 
 function reverse(th, state) {
   const r = th.resolved;
-  const by = r.by ? (r.person ? r.by : r.by) : "";
+  const by = r.by || "";
   const links = r.links.filter(isWeb);
   return h("div", { class: "reverse", role: "group", "aria-label": "outcome" },
     h("p", { class: "reverse__head" }, h("span", { class: "reverse__mark", "aria-hidden": "true" }), "Settled", r.at != null ? h("span", { class: "reverse__when" }, " at " + hm(r.at)) : null),
