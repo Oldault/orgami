@@ -270,7 +270,7 @@ fi
 # --- plugin.json ---------------------------------------------------------------------------------
 
 check "plugin.json: a Bash and an Edit|Write entry, each running this hook with 3 s" \
-  "$(jq -c '[.hooks.PreToolUse[] | {matcher, c: [.hooks[] | .command, .timeout]}]' .claude-plugin/plugin.json)" \
+  "$(jq -c '[.hooks.PreToolUse[] | select(any(.hooks[]; .command | contains("near-hook"))) | {matcher, c: [.hooks[] | .command, .timeout]}]' .claude-plugin/plugin.json)" \
   '[{"matcher":"Bash","c":["bash \"${CLAUDE_PLUGIN_ROOT}/hooks/near-hook.sh\"",3]},{"matcher":"Edit|Write","c":["bash \"${CLAUDE_PLUGIN_ROOT}/hooks/near-hook.sh\"",3]}]'
 
 exit "$fail"

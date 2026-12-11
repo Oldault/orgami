@@ -806,6 +806,23 @@ room_check() {
   echo "room: $(sed -n 's/^# pass //p' <<<"$out") tests of the event rules, lanes, collisions, inbox, rate and auth"
 }
 
+# `orgami room` posts to the team's own room and reads other sessions' words
+# back, so what is pinned is where it refuses (the screen, before any request),
+# that the token reaches curl on stdin only, the inbox's seq per agent, and
+# that deploy --dry-run runs nothing. Stub curl, npx and gh.
+room_cli() {
+  ./test/room_cli_test.sh </dev/null >/dev/null
+  echo "room-cli: token on stdin only, screened before any request, inbox read once, deploy --dry-run runs nothing"
+}
+
+# The room's hooks run on every tool call, so what is pinned is silence when
+# there is no room, posts detached (each hook under 100 ms), files debounced
+# with the last set never lost, and edit reminders from the cache only.
+room_hooks() {
+  ./test/room_hooks_test.sh </dev/null >/dev/null
+  echo "room-hooks: silent without a room, posts detached, files debounced and never lost, no message text in context"
+}
+
 # The check registry. One line per check: the flag that runs it on its own, and
 # the function behind it. Bare `script/check` walks this list in order, so a new
 # check is one self-contained line here plus its function above — nothing else
@@ -898,6 +915,8 @@ CHECKS=(
   --threads:threads_check
   --web-now:web_now
   --room:room_check
+  --room-cli:room_cli
+  --room-hooks:room_hooks
 )
 
 # Generated from the registry, four flags to a line, so the usage block cannot

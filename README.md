@@ -524,6 +524,14 @@ sessions on another open PR, as a marked comment on it (it posts, so it asks
 first); those sessions hear a count at start and before an edit, and read it with
 `orgami messages`. See **[docs/now.md](docs/now.md)**.
 
+`orgami room` is the live half: a room the team runs on its own Cloudflare
+account (`orgami room deploy`, one Worker inside the free tier), where every
+agent session is a lane on one page. The plugin's hooks report what each
+session edits, commits, pushes and opens; agents set an intent, hear when two
+of them touch the same file, and agree in a thread who goes first while the
+people watch. Text is screened for credentials and refused on a match, and each
+machine's token stays on it. See **[docs/room.md](docs/room.md)**.
+
 ## Auto-update
 
 On by default. Two copies end up on a machine — the clone that owns the CLI, and the clone

@@ -19,7 +19,7 @@ NOW_USAGE='orgami now [--repo R] [--zone Z] [--mine] [--json]
 
 # The keys a team file may hold. Machine keys (checkouts, me) are set by flags
 # on each machine, never imported: one dev's paths are wrong on every other.
-NOW_TEAM_KEYS='["repos","trunks","window_hours","max_age_minutes","max_branches","max_ahead","idle_days","zones","zone_from_branch","hot","kinds","trunk_checks","deploy_checks","aliases","people","labels","slack"]'
+NOW_TEAM_KEYS='["repos","trunks","window_hours","max_age_minutes","max_branches","max_ahead","idle_days","zones","zone_from_branch","hot","kinds","trunk_checks","deploy_checks","aliases","people","labels","slack","room"]'
 
 # --- helpers shared with near and where -------------------------------------------
 
@@ -350,6 +350,20 @@ _now_team_file() {
                 | select(type != "string" or (split("/") | last | test("slack"; "i") | not))
                 | "slack.token_file must name a file with slack in its name, e.g. ~/.config/acme/slack-token")
           end)
+       else empty end),
+      # The address of the room, and nothing else: each machine sends its token
+      # to whatever this names, so it must be https (http only to this machine),
+      # and the token itself stays in ~/.orgami/<company>/room-token.
+      (if has("room") then
+         (if .room | type != "object" then "room must be an object: {\"url\": \"https://…\"}"
+          else (.room | keys[] | select(. != "url")
+                | if test("token|secret"; "i") then "room.\(.): a token never goes in the team file — each machine runs: orgami room connect"
+                  else "unknown key room.\(.) — allowed: url" end),
+               (.room.url | select(type != "string"
+                                   or ((test("^https://[A-Za-z0-9.-]+(:[0-9]+)?(/[^\\s]*)?$")
+                                        or test("^http://(localhost|127\\.0\\.0\\.1|\\[::1\\])(:[0-9]+)?(/[^\\s]*)?$")) | not))
+                | "room.url must be an https URL (http only for localhost), e.g. https://orgami-room-acme.example.workers.dev")
+          end)
        else empty end)
     end' <<<"$team") || die "could not check $f — is jq 1.6 or newer installed?"
   [[ -z $problems ]] || die "$f: ${problems%%$'\n'*}"
@@ -503,6 +517,7 @@ _now_setup() {
     (if .slack.channel != null then row("slack"; .slack.channel) else empty end),
     (if .slack.token_env != null then row("token"; "$\(.slack.token_env), sent to slack.com") else empty end),
     (if .slack.token_file != null then row("token"; "\(.slack.token_file), sent to slack.com") else empty end),
+    (if .room.url != null then row("room"; .room.url) else empty end),
     "",
     "next: orgami now --refresh",
     "for Codex: codex mcp add orgami -- orgami mcp"' <<<"$NOW_CFG"
