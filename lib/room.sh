@@ -252,9 +252,12 @@ _room_api() {
 # asked of the room once and remembered.
 _room_me() {
   local login who tmp
-  login=$(jq -r '.login // empty | strings' "$DIR/room.json" 2>/dev/null) || login=""
-  if [[ -z $login && -n ${ORGAMI_ROOM_DEV_LOGIN:-} ]] && room_url_local "$ROOM_URL"; then
+  # In development the stand-in login is who the room sees on every request,
+  # so it is also whose agent id this is, whatever connect stored.
+  if [[ -n ${ORGAMI_ROOM_DEV_LOGIN:-} ]] && room_url_local "$ROOM_URL"; then
     login=$ORGAMI_ROOM_DEV_LOGIN
+  else
+    login=$(jq -r '.login // empty | strings' "$DIR/room.json" 2>/dev/null) || login=""
   fi
   if [[ -z $login ]]; then
     who=$(_room_api GET /api/whoami "" 10) || exit 1

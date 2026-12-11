@@ -5,7 +5,9 @@ import { h, ms, dayOf, hm } from "./dom.js";
 import { api } from "./live.js";
 
 /* The one place the CLI's command line is written. */
-export const connectCommand = token => `orgami room connect ${location.origin} ${token}`;
+// The token is pasted at the prompt, never put on the command line, where it
+// would land in the shell's history.
+export const connectCommand = () => `orgami room connect --url ${location.origin}`;
 
 export function createConnect(dialog, { demo }) {
   const list = h("ul", { class: "tokens" });
@@ -54,7 +56,7 @@ export function createConnect(dialog, { demo }) {
       if (!t || !t.token) throw new Error("The room answered without a token.");
       made.replaceChildren(
         h("p", { class: "made__line" }, "Run this on the machine. The token is not shown again."),
-        copyRow("command", connectCommand(t.token)),
+        copyRow("command", connectCommand()),
         copyRow("token", t.token));
       made.hidden = false;
       await refresh();

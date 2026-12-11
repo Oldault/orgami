@@ -87,7 +87,7 @@ ORGAMI=$here/bin/orgami
 [[ -x $ORGAMI ]] || exit 0
 wlog=$cache/worker.log
 # The poster's log is for whoever debugs it, not a record: kept small.
-[[ $(wc -c <"$wlog" 2>/dev/null || echo 0) -lt 200000 ]] || : >"$wlog"
+[[ ! -f $wlog || $(wc -c <"$wlog") -lt 200000 ]] || : >"$wlog"
 
 # spawn <worker event> [kinds] — the input to a 600 file, the poster detached.
 spawn() {

@@ -39,6 +39,7 @@ def room_thread_norm:
    agents: ((.agents // []) | if type == "array" then [.[] | if type == "object" then (.id // empty) else . end | strings] else [] end),
    open: (if has("open") then .open == true
           elif has("resolved") then (.resolved | not)
+          elif has("status") then .status != "resolved"
           elif has("state") then .state != "resolved"
           else (.outcome == null) end),
    outcome: (.outcome // null)};
