@@ -198,12 +198,35 @@ bounded() {
   wait "$wd" 2>/dev/null || true
 }
 
-said=""
+# budget_left — what is left of the two seconds all the calls share, inside
+# the three plugin.json allows, as seconds a timeout or sleep takes; fails when
+# there is none. SECONDS counts whole seconds, so a call that began at 0.9 s
+# reads as 1 s late and the total could reach 3 s: bash 5 has EPOCHREALTIME,
+# which is read to the millisecond. Older bash falls back to a budget of one
+# second less, since whole seconds understate the time spent by under one.
+if [[ -n ${EPOCHREALTIME-} ]]; then
+  start_us=${EPOCHREALTIME/[.,]/}
+else
+  start_us=""
+fi
 start=$SECONDS
+budget_left() {
+  local ms now_us
+  if [[ -n $start_us ]]; then
+    now_us=${EPOCHREALTIME/[.,]/}
+    ms=$(((2000000 - (now_us - start_us)) / 1000))
+    ((ms >= 50)) || return 1
+    printf '%d.%03d' $((ms / 1000)) $((ms % 1000))
+  else
+    ms=$((1 - (SECONDS - start)))
+    ((ms > 0)) || return 1
+    printf '%d' "$ms"
+  fi
+}
+
+said=""
 while IFS= read -r -d '' mode && IFS= read -r -d '' dir; do
-  # Two seconds for all of it, inside the three plugin.json allows.
-  left=$((2 - (SECONDS - start)))
-  ((left > 0)) || break
+  left=$(budget_left) || break
   args=(near --hook --alert)
   case $mode in
     staged) args+=(--staged) ;;

@@ -40,6 +40,10 @@ cat >"$tmp/bin/orgami" <<'STUB'
 #!/usr/bin/env bash
 printf '%s|%s\n' "$(pwd -P)" "$*" >>"$LOG"
 [[ ${SLOW:-} == 1 ]] && exec sleep 10
+# SLOW=2: the first call takes 1.6 s and answers, every later one hangs.
+if [[ ${SLOW:-} == 2 ]]; then
+  if [[ $(wc -l <"$LOG") -le 1 ]]; then sleep 1.6; else exec sleep 10; fi
+fi
 [[ -n ${CANNED:-} ]] && printf '%s\n' "$CANNED"
 exit 0
 STUB
@@ -246,6 +250,22 @@ check "hung CLI, watchdog: silent 0" "$rc/$out" "0/"
 }
 RUN_PATH="$tmp/bin:$tmp/notimeout" run "$(bash_call 'git push' "$tmp/wt")"
 check "watchdog: an answer in time still comes through" "$(jq -r .hookSpecificOutput.additionalContext <<<"$out")" "$CANNED"
+
+# The calls of one hook share two seconds, however the clock ticks: the first
+# takes 1.6 s, so the second may have 0.4 s and is killed there. Whole-second
+# bookkeeping would give it a full second, and the hook would run past 2.5 s.
+ms() { date +%s%N | cut -b1-13; }
+fresh
+t_start=$(ms)
+SLOW=2 run "$(bash_call 'git commit -m x
+cd ../wt; git push')"
+t_ms=$(($(ms) - t_start))
+check "shared budget: both calls were made" "$(wc -l <<<"$calls" | tr -d ' ')" 2
+check "shared budget: the first call's answer survives" "$(jq -r .hookSpecificOutput.additionalContext <<<"$out")" "$CANNED"
+if ((t_ms < 2500)); then echo "ok   shared budget: the hook ends inside its two seconds (${t_ms} ms)"; else
+  echo "FAIL shared budget: took ${t_ms} ms" >&2
+  fail=1
+fi
 
 # --- plugin.json ---------------------------------------------------------------------------------
 
