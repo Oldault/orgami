@@ -479,8 +479,9 @@ check "lock held: waited for it" "$((($(date +%s) - start) >= 2))" 1
 check "lock held: kept" "$(cat "$NOW/.lock/pid")" "$sleeper"
 check "lock held: collected nothing itself" "$(grep -c 'graphql' "$GH_LOG" || true)" 0
 
-# The other refresh lets go while this one waits: its reading is the answer.
-(sleep 1.5 && rm -rf "$NOW/.lock") &
+# The other refresh lets go while this one waits, having written a reading:
+# that reading is the answer.
+(sleep 1.5 && cp "$tmp/good.json" "$NOW/.landed" && mv "$NOW/.landed" "$NOW/now.json" && rm -rf "$NOW/.lock") &
 waiter=$!
 run now --refresh --timeout 20
 wait "$waiter" || true
@@ -488,6 +489,20 @@ check "lock let go: exit 0" "$rc" 0
 has "lock let go: prints the reading" "$out" "reading"
 has "lock let go: said it waited" "$err" "waiting up to 20 s for its reading"
 check "lock let go: collected nothing itself" "$(grep -c 'graphql' "$GH_LOG" || true)" 0
+
+# Letting go with nothing written is a refresh that failed, not an answer.
+mkdir "$NOW/.lock"
+sleep 300 &
+sleeper2=$!
+echo "$sleeper2" >"$NOW/.lock/pid"
+echo "$ORGAMI_NOW_EPOCH" >"$NOW/.lock/started"
+(sleep 1.5 && rm -rf "$NOW/.lock") &
+waiter=$!
+run now --refresh --timeout 20
+wait "$waiter" || true
+kill "$sleeper2" 2>/dev/null || true
+check "lock let go, nothing written: exit 1" "$rc" 1
+has "lock let go, nothing written: says so" "$err" "ended without writing a reading"
 mkdir "$NOW/.lock"
 echo "$sleeper" >"$NOW/.lock/pid"
 echo "$ORGAMI_NOW_EPOCH" >"$NOW/.lock/started"

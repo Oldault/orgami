@@ -568,7 +568,15 @@ _now_refresh() {
     return 0
   fi
   if ! _now_lock_take "$timeout"; then
-    _now_lock_wait "$timeout"
+    # The lock going away says the other refresh ended, not that it worked.
+    # A reading written after this mark is the proof it did.
+    mark=$(mktemp "$NOW_DIR/.wait.XXXXXX") || die "could not make a temp file in $NOW_DIR — check the disk, then run: orgami now --refresh"
+    (_now_lock_wait "$timeout") || { rm -f "$mark"; exit 1; }
+    if [[ ! $NOW_DIR/now.json -nt $mark ]]; then
+      rm -f "$mark"
+      die "the refresh that was running ended without writing a reading — the previous reading stays; run: orgami now --refresh"
+    fi
+    rm -f "$mark"
     [[ $quiet == true ]] || now_render "$mode" "$filters"
     return 0
   fi

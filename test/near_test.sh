@@ -672,25 +672,33 @@ check "thousands of paths: near answers" "$rc" 0
 check "thousands of paths: every one is counted" "$(jq '.facts.paths | length' <<<"$out")" 2000
 hasnt "thousands of paths: no argument list error" "$err" "Argument list too long"
 
-# --- a reading that cannot be used still starts the refresh that replaces it ---------------------------
+# --- --refresh behind another run's lock: its failure is not this run's success -------------------------
 
-for bad in '{ not json' '{"version": 2}'; do
-  printf '%s\n' "$bad" >"$NOWD/now.json"
-  rm -f "$NOWD/last-refresh" "$BG_LOG"
-  run "$SHOP" --hook
-  check "unusable reading ($bad), hook: silent" "$out" ""
-  wait_bg 1 || true
-  check "unusable reading ($bad), hook: a refresh starts" "$(cat "$BG_LOG" 2>/dev/null)" "acme now --refresh --quiet"
-  run "$SHOP" --hook
-  check "unusable reading ($bad), hook again: the 60 s backoff holds" "$(bg_lines)" 1
-done
-rm -f "$NOWD/last-refresh" "$BG_LOG"
-run "$SHOP"
-check "unusable reading, near: still refused" "$rc" 1
-wait_bg 1 || true
-check "unusable reading, near: a refresh starts too" "$(bg_lines)" 1
+# lock_for <seconds> — a lock held by a live process that ends after that long
+# (an orphan, so no zombie keeps the pid alive) without writing anything.
+lock_for() {
+  local p
+  p=$(sleep "$1" >/dev/null 2>&1 & echo $!)
+  mkdir -p "$NOWD/.lock"
+  echo $((NOW + 100)) >"$NOWD/.lock/until"
+  echo "$p" >"$NOWD/.lock/pid"
+  echo "$NOW" >"$NOWD/.lock/started"
+}
+lock_for 2
+run "$SHOP" --refresh --timeout 10 --json
+check "--refresh behind a failing run: not refreshed" "$(jq -r .refreshed <<<"$out")" false
+has "--refresh behind a failing run: says why" "$err" "ended without writing a reading"
+lock_for 2
+rc=0
+(cd "$SHOP" && orgami now --refresh --timeout 10 --quiet) 2>"$tmp/err" || rc=$?
+check "now --refresh --quiet behind a failing run: non-zero, so MCP says not refreshed" "$rc" 1
+lock_for 3
+(sleep 1; cp "$fx/reading.json" "$NOWD/new.tmp"; mv "$NOWD/new.tmp" "$NOWD/now.json") >/dev/null 2>&1 &
+run "$SHOP" --refresh --timeout 10 --json
+wait
+check "--refresh behind a run that wrote a reading: refreshed" "$(jq -r .refreshed <<<"$out")" true
+rm -rf "$NOWD/.lock"
 cp "$fx/reading.json" "$NOWD/now.json"
-rm -f "$NOWD/last-refresh" "$BG_LOG"
 
 if ((fail)); then
   echo "near: FAILED" >&2
