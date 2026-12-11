@@ -808,19 +808,21 @@ room_check() {
 
 # `orgami room` posts to the team's own room and reads other sessions' words
 # back, so what is pinned is where it refuses (the screen, before any request),
-# that the token reaches curl on stdin only, the inbox's seq per agent, and
-# that deploy --dry-run runs nothing. Stub curl, npx and gh.
+# that the token reaches curl on stdin only, the inbox's seq per agent, that
+# watch wakes on the first event and rides out a failing room, and that deploy
+# --dry-run runs nothing. Stub curl, npx and gh.
 room_cli() {
   ./test/room_cli_test.sh </dev/null >/dev/null
-  echo "room-cli: token on stdin only, screened before any request, inbox read once, deploy --dry-run runs nothing"
+  echo "room-cli: token on stdin only, screened before any request, inbox read once, watch wakes once and retries, deploy --dry-run runs nothing"
 }
 
 # The room's hooks run on every tool call, so what is pinned is silence when
 # there is no room, posts detached (each hook under 100 ms), files debounced
-# with the last set never lost, and edit reminders from the cache only.
+# with the last set never lost, edit reminders from the cache only, and a
+# declare gate that fails open on anything it is not sure of.
 room_hooks() {
   ./test/room_hooks_test.sh </dev/null >/dev/null
-  echo "room-hooks: silent without a room, posts detached, files debounced and never lost, no message text in context"
+  echo "room-hooks: silent without a room, posts detached, files debounced and never lost, no message text in context, intent before the first edit, gate fails open"
 }
 
 # The check registry. One line per check: the flag that runs it on its own, and

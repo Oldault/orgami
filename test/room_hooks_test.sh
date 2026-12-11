@@ -11,8 +11,13 @@
 #   - a commit is sent once, with its paths, and not when its subject fails the
 #     credential screen; a push only when the upstream holds HEAD;
 #   - the session start adds one line: the room, the live lanes, the unread
-#     counts and thread subjects, never a word of a message, and a room that
+#     counts and thread subjects, never a word of a message, and what the agent
+#     is asked to do (intent first, a watch in the background); a room that
 #     does not answer costs at most 1.5 s;
+#   - the declare gate denies this session's first edit, commit, push or pull
+#     request until `orgami room intent` succeeded, and lets it through for a
+#     subagent, a file outside the checkout, a room that did not take the last
+#     request, a token of another room, or ORGAMI_ROOM_GATE=0;
 #   - before an edit, an unread collision thread listing the file is named
 #     with the other agent, once per thread per 10 minutes, from the local
 #     cache only, and not once the inbox was read;
@@ -107,6 +112,7 @@ else
   echo '{"error": "nothing here"}' >"$out"
   status=404
 fi
+[[ -f $CANNED/$name.status ]] && status=$(cat "$CANNED/$name.status")
 printf '%s' "$status"
 STUB
 printf '#!/usr/bin/env bash\necho "gh $*" >>"%s/gh.log"\nexit 1\n' "$tmp" >"$tmp/bin/gh"
@@ -150,6 +156,7 @@ run_hook() {
   t0=${EPOCHREALTIME/[.,]/}
   out=$(env -i HOME="$tmp/home" PATH="$tmp/bin:/usr/bin:/bin" ORGAMI_HOME="${HOOK_HOME:-$tmp/orgami}" ORGAMI_AUTOUPDATE=0 \
     CURL_LOG="$CURL_LOG" CANNED="$CANNED" ${CURL_SLEEP:+CURL_SLEEP="$CURL_SLEEP"} ${SAFE:+CLAUDE_CODE_SAFE_MODE=1} \
+    ${GATE:+ORGAMI_ROOM_GATE="$GATE"} \
     bash "$hook" <<<"$1" 2>"$tmp/hook.err") || rc=$?
   t1=${EPOCHREALTIME/[.,]/}
   ms=$(((t1 - t0) / 1000))
@@ -163,13 +170,23 @@ wait_for() {
   done
   return 1
 }
+# cli <session> <args...> — orgami itself, as an agent of that session runs it in the shop: rc.
+cli() {
+  local s=$1
+  shift
+  rc=0
+  (cd "$SHOP" && env -i HOME="$tmp/home" PATH="$tmp/bin:/usr/bin:/bin" ORGAMI_HOME="$tmp/orgami" ORGAMI_AUTOUPDATE=0 \
+    CURL_LOG="$CURL_LOG" CANNED="$CANNED" ORGAMI_SESSION_ID="$s" "$root/bin/orgami" "$@" >/dev/null 2>&1) || rc=$?
+}
 bodies() { grep '^BODY ' "$CURL_LOG" | cut -d' ' -f2- | jq -c --arg k "$1" 'select(.kind == $k)'; }
 count() { bodies "$1" | grep -c . || true; }
 context() { jq -r '.hookSpecificOutput.additionalContext // empty' <<<"$out" 2>/dev/null; }
 
+pre_bash() { ev PreToolUse "$1" Bash "$(jq -nc --arg c "$2" '{tool_input: {command: $c}}')"; }
 ALL_EVENTS=("$(ev SessionStart "$S1")" "$(edit PostToolUse "$S1" "$SHOP/src/runtime.ts")"
-  "$(bash_ev "$S1" 'git commit -m x')" "$(ev Stop "$S1")" "$(ev SessionEnd "$S1")" "$(edit PreToolUse "$S1" "$SHOP/src/runtime.ts")")
-NAMES=(SessionStart "PostToolUse Edit" "PostToolUse Bash" Stop SessionEnd "PreToolUse Edit")
+  "$(bash_ev "$S1" 'git commit -m x')" "$(ev Stop "$S1")" "$(ev SessionEnd "$S1")" "$(edit PreToolUse "$S1" "$SHOP/src/runtime.ts")"
+  "$(pre_bash "$S1" 'git commit -m x')")
+NAMES=(SessionStart "PostToolUse Edit" "PostToolUse Bash" Stop SessionEnd "PreToolUse Edit" "PreToolUse Bash commit")
 
 # --- no room: silent, no request, nothing left running, fast --------------------------------------
 
@@ -215,7 +232,10 @@ echo '{"seq": 120, "events": []}' >"$CANNED/GET_api_inbox.json"
 : >"$CURL_LOG"
 run_hook "$(ev SessionStart "$S1")"
 check "start: exit 0" "$rc" 0
-check "start: one line of context" "$(context)" "orgami room $URL: 2 lane(s) live; nothing unread for this session."
+HINT='Before you edit, say what this session is doing: `orgami room intent "<one line>"`. Run `orgami room watch` in the background (Bash, run_in_background) so a message from another session wakes you, and start it again after handling one.'
+check "start: one line of context" "$(context)" "orgami room $URL: 2 lane(s) live; nothing unread for this session. $HINT"
+has "start: the watch hint" "$(context)" 'Run `orgami room watch` in the background (Bash, run_in_background)'
+hasnt "start: no hint is a decision" "$out" "permissionDecision"
 check "start: as SessionStart context" "$(jq -r .hookSpecificOutput.hookEventName <<<"$out")" SessionStart
 wait_for '"kind":"session.start"' || true
 check "start: session.start, as alice/<8>" "$(bodies session.start | jq -c '{id: .agent.id, data}')" \
@@ -244,7 +264,7 @@ JSON
 : >"$CURL_LOG"
 run_hook "$(ev SessionStart "$S2")"
 check "start, unread: the counts and the subject" "$(context)" \
-  "orgami room $URL: 2 lane(s) live; 2 unread for this session in 1 thread(s): \"bob/12345678 and alice/b0b0b0b0 both touch src/runtime.ts\" — \`orgami room inbox\` shows them."
+  "orgami room $URL: 2 lane(s) live; 2 unread for this session in 1 thread(s): \"bob/12345678 and alice/b0b0b0b0 both touch src/runtime.ts\" — \`orgami room inbox\` shows them. $HINT"
 hasnt "start, unread: never the message" "$out" "SECRET WORDS"
 wait_for "REQ GET /api/inbox" 2 || true
 settle
@@ -253,8 +273,68 @@ settle
 : >"$CURL_LOG"
 CURL_SLEEP=5 run_hook "$(ev SessionStart "$S3")"
 under "start, a silent room: bounded at 1.5 s" "$ms" 2500
-check "start, a silent room: says so" "$(context)" "orgami room $URL: the room did not answer within 1.5 s."
+check "start, a silent room: says so" "$(context)" "orgami room $URL: the room did not answer within 1.5 s. $HINT"
 settle
+
+# --- PreToolUse: the declare gate ---------------------------------------------------------------------
+
+deny() { jq -r 'select(.hookSpecificOutput.permissionDecision == "deny") | .hookSpecificOutput.permissionDecisionReason' <<<"$out" 2>/dev/null; }
+D=$tmp/orgami/acme/cache/room
+rm -f "$D/down"
+: >"$CURL_LOG"
+run_hook "$(edit PreToolUse "$S2" "$SHOP/src/runtime.ts")"
+check "gate: the first edit, denied as PreToolUse" "$(jq -c '.hookSpecificOutput | [.hookEventName, .permissionDecision]' <<<"$out")" '["PreToolUse","deny"]'
+has "gate: the exact command" "$(deny)" 'Run: orgami room intent "<one line: what this session is doing>", then retry.'
+has "gate: the watch, too" "$(deny)" "orgami room watch"
+check "gate: exit 0" "$rc" 0
+under "gate: from local state" "$ms" 100
+for c in 'git commit -m "x"' 'git -C . push origin main' 'gh pr create --fill' 'make && git commit -am y'; do
+  run_hook "$(pre_bash "$S2" "$c")"
+  has "gate: denies $c" "$(deny)" "orgami room intent"
+done
+run_hook "$(pre_bash "$S2" 'git status && ls')"
+check "gate: any other command, silent" "$out" ""
+run_hook "$(edit PreToolUse "$S2" "$tmp/scratch.txt")"
+check "gate: a file outside the checkout, silent" "$out" ""
+run_hook "$(ev PreToolUse "$S2" Edit "$(jq -nc --arg f "$SHOP/src/other.ts" '{tool_input: {file_path: $f}, agent_id: "a1b2c3"}')")"
+check "gate: a subagent, let through" "$out" ""
+GATE=0 run_hook "$(edit PreToolUse "$S2" "$SHOP/src/other.ts")"
+check "gate: ORGAMI_ROOM_GATE=0, let through" "$out" ""
+cp "$tmp/orgami/acme/room.json" "$tmp/room.saved"
+jq '.url = "https://another.example.test"' "$tmp/room.saved" >"$tmp/orgami/acme/room.json"
+run_hook "$(edit PreToolUse "$S2" "$SHOP/src/other.ts")"
+check "gate: a token of another room, let through" "$out" ""
+cp "$tmp/room.saved" "$tmp/orgami/acme/room.json"
+check "gate: never the network" "$(cat "$CURL_LOG")" ""
+
+# The intent cannot reach the room: the next try goes through.
+echo 503 >"$CANNED/POST_api_events.status"
+cli "$S2" room intent "moving the tick to the runtime"
+check "gate: an intent the room did not take fails" "$rc" 1
+check "gate: and is not recorded" "$([[ -e $D/sessions/b0b0b0b0.intent ]] && echo yes || echo no)" no
+run_hook "$(edit PreToolUse "$S2" "$SHOP/src/other.ts")"
+check "gate: a room that did not take it, let through" "$out" ""
+rm -f "$CANNED/POST_api_events.status"
+
+# Sent: the gate opens for this session, and for this one only.
+cli "$S2" room intent "moving the tick to the runtime"
+check "gate: the intent sent" "$rc" 0
+check "gate: a room that answers again is no longer down" "$([[ -e $D/down ]] && echo yes || echo no)" no
+run_hook "$(edit PreToolUse "$S2" "$SHOP/src/other.ts")"
+check "gate: after the intent, the edit goes through" "$out" ""
+run_hook "$(pre_bash "$S2" 'git commit -m x')"
+check "gate: after the intent, the commit goes through" "$out" ""
+run_hook "$(edit PreToolUse "$S3" "$SHOP/src/other.ts")"
+has "gate: another session still has to say" "$(deny)" "orgami room intent"
+
+# A session start after the intent asks only for the watch.
+: >"$CURL_LOG"
+run_hook "$(ev SessionStart "$S2")"
+has "start, declared: the watch hint" "$(context)" "Run \`orgami room watch\` in the background"
+hasnt "start, declared: no intent asked" "$(context)" "Before you edit"
+wait_for "REQ GET /api/inbox" 2 || true
+settle
+rm -f "$D/hints/"*
 
 # --- PreToolUse: the collision reminder, from the cache only --------------------------------------------
 
@@ -269,7 +349,7 @@ run_hook "$(edit PreToolUse "$S2" "src/runtime.ts")"
 check "pre-edit: once per thread per 10 minutes" "$out" ""
 run_hook "$(edit PreToolUse "$S2" "$SHOP/src/other.ts")"
 check "pre-edit: a file the thread does not list" "$out" ""
-run_hook "$(edit PreToolUse "$S1" "$SHOP/src/runtime.ts")"
+GATE=0 run_hook "$(edit PreToolUse "$S1" "$SHOP/src/runtime.ts")"
 check "pre-edit: another session's cache is not this one's" "$out" ""
 check "pre-edit: never the network" "$(cat "$CURL_LOG")" ""
 # Read, the reminder stops.
@@ -406,6 +486,6 @@ check "no stray input files" "$(find "$tmp/orgami/acme/cache/room" -name '.in.*'
 
 check "plugin.json: the room hook on every event it handles" \
   "$(jq -c '[.hooks | to_entries[] | .key as $k | .value[] | select(any(.hooks[]; .command | contains("room-hook.sh"))) | {($k): (.matcher // "")}] | add' .claude-plugin/plugin.json)" \
-  '{"SessionStart":"","SessionEnd":"","PreToolUse":"Edit|Write|MultiEdit","PostToolUse":"Edit|Write|MultiEdit|NotebookEdit|Bash","Stop":""}'
+  '{"SessionStart":"","SessionEnd":"","PreToolUse":"Edit|Write|MultiEdit|NotebookEdit|Bash","PostToolUse":"Edit|Write|MultiEdit|NotebookEdit|Bash","Stop":""}'
 
 exit "$fail"

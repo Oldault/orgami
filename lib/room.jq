@@ -179,6 +179,13 @@ def room_start_line($url; $state; $inbox; $seen; $threads):
            end)
     end;
 
+# What the session start asks of the agent: say what it is doing before the
+# first edit (the hook refuses edits until then), and keep a watch running in
+# the background, whose exit is what wakes it when another session writes.
+def room_start_hint($declared):
+  (if $declared then "" else "Before you edit, say what this session is doing: `orgami room intent \"<one line>\"`. " end)
+  + "Run `orgami room watch` in the background (Bash, run_in_background) so a message from another session wakes you, and start it again after handling one.";
+
 # Open collision threads that list $rel and hold something unread: the
 # edit hook's reminder. Reads the cache the background poster wrote.
 def room_hits($rel; $repo; $seen; $me):

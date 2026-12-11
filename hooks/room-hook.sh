@@ -5,6 +5,12 @@
 # that lists the file. One script for all of them, told apart by the event
 # name in its input.
 #
+# It also holds the one refusal: before this session's first edit, commit,
+# push or pull request, it denies the call until the session has said what it
+# is doing (`orgami room intent`). That gate fails open on anything it is not
+# sure of: a subagent, a room that did not answer or refused this machine,
+# ORGAMI_ROOM_GATE=0, or an error of its own.
+#
 # What it must never do is make a session wait. With no room configured or no
 # token stored it leaves before reading anything but a glob. Every post runs
 # detached, through `orgami room _hook`, and the only network read here is the
@@ -56,7 +62,7 @@ command -v jq >/dev/null 2>&1 || exit 0
 
 # Fields apart by the unit separator, not a tab: a tab is whitespace to read,
 # and two in a row (an empty field) would collapse into one.
-IFS=$'\x1f' read -r event session cwd tool file kinds < <(jq -r '
+IFS=$'\x1f' read -r event session cwd tool file kinds subagent < <(jq -r '
   def kinds:
     (.tool_input.command // "" | strings) as $c
     | [ (if $c | test("(^|[;&|(\\s])git(\\s+-[Cc]\\s+\\S+)*\\s+commit(\\s|$)") then "commit" else empty end),
@@ -65,8 +71,13 @@ IFS=$'\x1f' read -r event session cwd tool file kinds < <(jq -r '
     | join(" ");
   [(.hook_event_name // ""), (.session_id // ""), (.cwd // ""), (.tool_name // ""),
    (.tool_input.file_path // .tool_input.notebook_path // ""),
-   (if .tool_name == "Bash" then kinds else "" end)]
+   (if .tool_name == "Bash" then kinds else "" end),
+   (.agent_id // "")]
   | map(tostring | gsub("[\n\u001f]"; " ")) | join("\u001f")' <<<"$input" 2>/dev/null) || exit 0
+
+# Before a shell command, only a commit, a push or a pull request is the
+# room's business, and this runs before every command the session starts.
+[[ $event == PreToolUse && $tool == Bash && -z $kinds ]] && exit 0
 
 sid=$(room_sid "$session") || exit 0
 [[ -n $cwd && -d $cwd ]] || cwd=${CLAUDE_PROJECT_DIR:-}
@@ -99,6 +110,29 @@ spawn() {
 
 now=${EPOCHSECONDS:-$(date +%s)}
 
+# declare_first — status 0 when this call must wait for the session to say
+# what it is doing. Getting here already means a room, a credential for it,
+# and a checkout of its organization; each test below is a reason to let the
+# call through instead, because a session stopped by a gate it cannot satisfy
+# is worse than one that edits undeclared.
+declare_first() {
+  local issued
+  [[ ${ORGAMI_ROOM_GATE:-1} != 0 ]] || return 1
+  # A subagent shares its session's id: the session declares for it.
+  [[ -z $subagent ]] || return 1
+  [[ ! -e $cache/sessions/$sid.intent ]] || return 1
+  # The room did not take the last request (no answer, a 5xx, a refused
+  # token): `orgami room intent` would fail the same way.
+  [[ ! -e $cache/down ]] || return 1
+  # A token issued by another room is never sent to this one, so no intent
+  # could reach it (room_auth_cfg). The development stand-in needs no token.
+  if [[ -z ${ORGAMI_ROOM_DEV_LOGIN:-} ]] || ! room_url_local "$url"; then
+    issued=$(jq -r '.url // empty | strings' "$d/room.json" 2>/dev/null) || return 1
+    [[ -n $issued && ${issued%/} == "${url%/}" ]] || return 1
+  fi
+  return 0
+}
+
 case $event in
   SessionStart)
     spawn SessionStart
@@ -124,11 +158,14 @@ case $event in
     state=null inbox=null
     [[ $(cat "$so.code" 2>/dev/null) == 2?? ]] && jq -e 'type == "object"' "$so" >/dev/null 2>&1 && state=$(cat "$so")
     [[ $(cat "$io.code" 2>/dev/null) == 2?? ]] && jq -e 'type == "object"' "$io" >/dev/null 2>&1 && inbox=$(cat "$io")
-    line=$(jq -nr -L "$here/lib" --arg u "$url" --argjson s "$state" --argjson i "$inbox" --argjson seen "$seen" '
+    declared=false
+    [[ -e $cache/sessions/$sid.intent ]] && declared=true
+    line=$(jq -nr -L "$here/lib" --arg u "$url" --argjson s "$state" --argjson i "$inbox" --argjson seen "$seen" \
+      --argjson declared "$declared" '
       include "room";
       ($s | if type == "object" then room_threads_of_state else {} end) as $t0
       | ($i | if type == "object" then (.events // []) | room_fold_threads($t0) else $t0 end) as $th
-      | room_start_line($u; $s; $i; $seen; $th)' 2>/dev/null) || exit 0
+      | room_start_line($u; $s; $i; $seen; $th) + " " + room_start_hint($declared)' 2>/dev/null) || exit 0
     [[ -n $line ]] || exit 0
     jq -n --arg c "$line" '{hookSpecificOutput: {hookEventName: "SessionStart", additionalContext: $c}}'
     ;;
@@ -159,10 +196,23 @@ case $event in
     ;;
 
   PreToolUse)
-    case $tool in Edit | Write | MultiEdit | NotebookEdit) ;; *) exit 0 ;; esac
-    [[ -n $file ]] || exit 0
-    [[ $file == /* ]] || file=$cwd/$file
-    [[ $file == "$top"/* ]] || exit 0
+    case $tool in
+      Edit | Write | MultiEdit | NotebookEdit)
+        [[ -n $file ]] || exit 0
+        [[ $file == /* ]] || file=$cwd/$file
+        # A file outside the checkout (a scratch file, the agent's own
+        # memory) is nothing the room tracks, so nothing to declare.
+        [[ $file == "$top"/* ]] || exit 0
+        ;;
+      Bash) ;;
+      *) exit 0 ;;
+    esac
+    if declare_first; then
+      reason='orgami room: say what this session is doing before it changes anything. Run: orgami room intent "<one line: what this session is doing>", then retry. Also start `orgami room watch` in the background (Bash, run_in_background) so a message from another session wakes you. If the intent cannot reach the room, retry anyway: the call goes through.'
+      jq -n --arg r "$reason" '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: $r}}'
+      exit 0
+    fi
+    [[ $tool != Bash ]] || exit 0
     rel=${file#"$top"/}
     [[ -f $cache/inbox-$sid.json ]] || exit 0
     seen=$(cat "$cache/seen.json" 2>/dev/null) || seen=""
