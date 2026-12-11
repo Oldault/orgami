@@ -174,5 +174,57 @@ check "nothing readable stops the scan" "$rc" 1
 has "and says which account could not" "$err" "GitHub shows none of the repositories mz includes"
 printf '%s\n' g >"$stub/hidden"
 
+# --- pull: repo: qualifiers, five to a search -----------------------------------
+jq '.owner_type = "user" | .include = []' "$cfg" >"$tmp/c" && mv "$tmp/c" "$cfg"
+orgami env ORGAMI_COMPANY=solo "$root/bin/orgami" pull
+check "a personal account with no include list" "$rc" 1
+has "says to name the repos" "$err" "includes no repository"
+
+: >"$stub/queries"
+orgami env ORGAMI_COMPANY=mz "$root/bin/orgami" pull --since 2026-03-02 --until 2026-03-08
+check "pull for a personal account" "$rc" 0
+check "two searches, five repos and one" "$(cat "$stub/queries")" \
+"is:pr is:merged merged:2026-03-02..2026-03-08 repo:nextrie/a repo:nextrie/b repo:nextrie/c repo:nextrie/d repo:nextrie/e
+is:pr is:merged merged:2026-03-02..2026-03-08 repo:nextrie/f"
+lacks "never an org: or user: search" "$(cat "$stub/queries")" "org:"
+has "the hidden repo is named" "$err" "not read: nextrie/g"
+has "with the gh_user to change" "$err" '"gh_user"'
+c=$home/mz/cache/prs/2026-W10.json
+check "merged and de-duplicated" "$(jq -c '[.prs[].url | sub(".*/nextrie/"; "")] | sort' "$c")" \
+  '["a/pull/1","a/pull/99","b/pull/1","c/pull/1","d/pull/1","e/pull/1","f/pull/1"]'
+check "the cache says what was read" "$(jq -c '[.repos, .unreadable]' "$c")" \
+  '[["a","b","c","d","e","f"],["g"]]'
+
+: >"$stub/queries"
+orgami env ORGAMI_COMPANY=acme "$root/bin/orgami" pull --since 2026-03-02 --until 2026-03-08
+check "pull for an organization" "$rc" 0
+check "still one org: search" "$(cat "$stub/queries")" "org:acme is:pr is:merged merged:2026-03-02..2026-03-08"
+check "an organization's cache has the keys it always had" \
+  "$(jq -c 'keys_unsorted' "$home/acme/cache/prs/2026-W10.json")" \
+  '["company","org","week","since","until","issue_count","prs"]'
+
+# --- daily: the three searches and the commit search, all by repo ---------------
+: >"$stub/queries"
+: >"$stub/commit-searches"
+orgami env ORGAMI_COMPANY=mz "$root/bin/orgami" daily --date 2026-03-03 --stats-only
+check "daily for a personal account" "$rc" 0
+check "six searches, each naming at most five repos" \
+  "$(awk '{n = gsub(/repo:/, "&"); print (n <= 5 && n > 0)}' "$stub/queries" | sort -u):$(wc -l <"$stub/queries" | tr -d ' ')" "1:6"
+lacks "daily never searches org:" "$(cat "$stub/queries")" "org:"
+check "commits searched by repo, five at most" "$(cat "$stub/commit-searches")" \
+"search commits --repo nextrie/a --repo nextrie/b --repo nextrie/c --repo nextrie/d --repo nextrie/e --author-date 2026-03-03 --limit 100 --json repository,sha,commit,author
+search commits --repo nextrie/f --author-date 2026-03-03 --limit 100 --json repository,sha,commit,author"
+check "the day's figures" "$(jq -c '[.merged, .commits]' <<<"$out")" '[7,6]'
+
+: >"$stub/queries"
+orgami env ORGAMI_COMPANY=acme "$root/bin/orgami" daily --date 2026-03-03 --stats-only
+check "daily for an organization" "$rc" 0
+check "still org: searches" "$(cat "$stub/queries")" \
+"org:acme is:pr is:merged merged:2026-03-03
+org:acme is:pr created:2026-03-03
+org:acme is:pr is:open updated:2026-03-03"
+check "and one --owner commit search" "$(tail -1 "$stub/commit-searches")" \
+  "search commits --owner acme --author-date 2026-03-03 --limit 100 --json repository,sha,commit,author"
+
 [[ $fail == 0 ]] || exit 1
 echo "personal-owner: include only, repos read one by one, repo: searches in fives, org: unchanged, doctor names the account"

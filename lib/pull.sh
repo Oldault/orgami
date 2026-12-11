@@ -145,6 +145,78 @@ _pull_search_batch() {
   return 1
 }
 
+# owner_readable — for a personal account, the included repositories the token
+# can read, as a JSON array in OWNER_REPOS, and the ones it cannot in
+# OWNER_UNREAD, each named once on stderr. Asked of repos/ one at a time and
+# before any search, because a search naming a repository the token cannot see
+# answers with nothing at all rather than an error, which would read as a
+# quiet week. Dies when it can read none of them. Call it outside $(...), so
+# that the searches after it see the list.
+owner_readable() {
+  local incl r err st why name
+  [[ -z ${OWNER_REPOS-} ]] || return 0
+  incl=$(owner_include)
+  OWNER_REPOS='[]' OWNER_UNREAD='[]'
+  while IFS= read -r r; do
+    st=0
+    err=$(mktemp)
+    # A renamed repository answers under its new name, which is the one a
+    # search has to use.
+    name=$(run_with_timeout 15 gh api "repos/$ORG/$r" --jq .name </dev/null 2>"$err") || st=$?
+    why=$(grep -v '^[[:space:]]*$' "$err" | head -1 || true)
+    rm -f "$err"
+    if ((st == 0)) && valid_gh_name "$name" repo; then
+      OWNER_REPOS=$(jq -c --arg r "$name" '. + [$r]' <<<"$OWNER_REPOS")
+      continue
+    fi
+    ((st != 124)) || die "GitHub did not answer within 15 s for $ORG/$r — try again later"
+    gh_auth_die "$why"
+    log "not read: $ORG/$r (${why#gh: }) — $(gh_user_hint)"
+    OWNER_UNREAD=$(jq -c --arg r "$r" '. + [$r]' <<<"$OWNER_UNREAD")
+  done < <(jq -r '.[]' <<<"$incl")
+  [[ $OWNER_REPOS != "[]" ]] ||
+    die "GitHub shows none of the repositories $COMPANY includes ($(jq -r --arg o "$ORG" 'map($o + "/" + .) | join(", ")' <<<"$incl")) — $(gh_user_hint)"
+}
+
+# owner_search <query> [meta file] — every pull request <query> finds in what
+# the company maps, as one JSON array. An organization: one org: search, as it
+# always was. A personal account: repo: qualifiers over the included
+# repositories the token can read, five to a search (pull_search_repos), merged
+# and de-duplicated by URL. With a meta file, it gets {issue_count, read,
+# unreadable}: GitHub's total, what was read of it, and what was not read.
+owner_search() {
+  local q=$1 meta=${2-} work why rc=0
+  if ! owner_is_user; then
+    pull_search "org:$ORG $q" "" "" "$meta"
+    return
+  fi
+  owner_readable
+  work=$(mktemp -d)
+  pull_search_repos "$work" "$q" "$OWNER_REPOS" || rc=$?
+  if ((rc != 0)); then
+    why=$(cat "$work/why" 2>/dev/null || true)
+    rm -rf "$work"
+    die "${why:-GitHub search failed for '$q'}"
+  fi
+  if [[ $(cat "$work/unreadable") != "[]" ]]; then
+    log "GitHub cannot search $(jq -r --arg o "$ORG" 'map($o + "/" + .) | join(", ")' "$work/unreadable") — left out of '$q'"
+  fi
+  if compgen -G "$work/b*.meta" >/dev/null && jq -se 'any(.[]; .issue_count > .read)' "$work"/b*.meta >/dev/null; then
+    log "stopping at the GitHub search cap for part of '$q' — narrow the range"
+  fi
+  if [[ -n $meta ]]; then
+    jq -sc --argjson unread "$(jq -c --argjson a "$OWNER_UNREAD" '$a + .' "$work/unreadable")" \
+      '{issue_count: (map(.issue_count) | add // 0), read: (map(.read) | add // 0), unreadable: $unread}' \
+      "$work"/b*.meta </dev/null >"$meta"
+  fi
+  if compgen -G "$work/b*.json" >/dev/null; then
+    jq -s 'add // [] | unique_by(.url // (.repository.name + "#" + (.number | tostring)))' "$work"/b*.json
+  else
+    echo '[]'
+  fi
+  rm -rf "$work"
+}
+
 cmd_pull() {
   load_company
   need gh
@@ -164,6 +236,8 @@ cmd_pull() {
   done
   [[ $last =~ ^[0-9]+$ ]] || die "--last wants a number of weeks, got '$last'"
   [[ -z $weeks_ago || $weeks_ago =~ ^[0-9]+$ ]] || die "--weeks-ago wants a number, got '$weeks_ago'"
+  # Once for every week asked for: which included repos the token can read.
+  if owner_is_user; then owner_readable; fi
 
   if [[ -n $since ]]; then
     pull_week "$since" "$until"
@@ -189,41 +263,52 @@ pull_week() {
   local out="$DIR/cache/prs/$label.json"
 
   local q="org:$ORG is:pr is:merged merged:$since..$until"
-  log "$COMPANY: $q"
-
-  local after="null" page=0 total=0
+  local after="null" page=0 total=0 extra='{}'
   local nodes tmp all
   all=$(mktemp)
   echo '[]' >"$all"
 
-  while :; do
-    if [[ $after == "null" ]]; then
-      nodes=$(pull_page "$q") || { rm -f "$all"; return 1; }
-    else
-      nodes=$(pull_page "$q" "$after") || { rm -f "$all"; return 1; }
-    fi
+  if owner_is_user; then
+    # A personal account is searched repo by repo, never with org: — see
+    # owner_search. The cache also says which repos were read and which not.
+    q="is:pr is:merged merged:$since..$until"
+    log "$COMPANY: $q, in $(jq -r --arg o "$ORG" 'map($o + "/" + .) | join(", ")' <<<"$OWNER_REPOS")"
+    # A subshell, so that a death in a search still removes the temp files.
+    (owner_search "$q" "$all.meta") >"$all" || { rm -f "$all" "$all.meta"; return 1; }
+    total=$(jq -r '.issue_count' "$all.meta")
+    extra=$(jq -c --argjson r "$OWNER_REPOS" '{repos: $r, unreadable}' "$all.meta")
+    rm -f "$all.meta"
+  else
+    log "$COMPANY: $q"
+    while :; do
+      if [[ $after == "null" ]]; then
+        nodes=$(pull_page "$q") || { rm -f "$all"; return 1; }
+      else
+        nodes=$(pull_page "$q" "$after") || { rm -f "$all"; return 1; }
+      fi
 
-    page=$((page + 1))
-    total=$(jq -r '.data.search.issueCount // 0' <<<"$nodes")
-    # An empty first page is also what `org:` returns for a personal account.
-    [[ $page == 1 && $total == 0 ]] && gh_refuse_personal
+      page=$((page + 1))
+      total=$(jq -r '.data.search.issueCount // 0' <<<"$nodes")
+      # An empty first page is also what `org:` returns for a personal account.
+      [[ $page == 1 && $total == 0 ]] && gh_refuse_personal
 
-    tmp=$(mktemp)
-    jq --slurpfile new <(jq '[.data.search.nodes[] | select(.number != null)]' <<<"$nodes") \
-      '. + $new[0]' "$all" >"$tmp"
-    mv "$tmp" "$all"
+      tmp=$(mktemp)
+      jq --slurpfile new <(jq '[.data.search.nodes[] | select(.number != null)]' <<<"$nodes") \
+        '. + $new[0]' "$all" >"$tmp"
+      mv "$tmp" "$all"
 
-    [[ $(jq -r '.data.search.pageInfo.hasNextPage' <<<"$nodes") == "true" ]] || break
-    after=$(jq -r '.data.search.pageInfo.endCursor' <<<"$nodes")
-    [[ $page -lt 20 ]] || { log "stopping at 1000 PRs (GitHub search cap) — narrow the range"; break; }
-  done
+      [[ $(jq -r '.data.search.pageInfo.hasNextPage' <<<"$nodes") == "true" ]] || break
+      after=$(jq -r '.data.search.pageInfo.endCursor' <<<"$nodes")
+      [[ $page -lt 20 ]] || { log "stopping at 1000 PRs (GitHub search cap) — narrow the range"; break; }
+    done
+  fi
 
   tmp=$(mktemp "$out.XXXXXX")
   jq -n --arg company "$COMPANY" --arg org "$ORG" --arg week "$label" \
     --arg since "$since" --arg until "$until" --argjson total "$total" \
-    --slurpfile prs "$all" \
+    --slurpfile prs "$all" --argjson extra "$extra" \
     '{company: $company, org: $org, week: $week, since: $since, until: $until,
-      issue_count: $total, prs: $prs[0]}' >"$tmp"
+      issue_count: $total, prs: $prs[0]} + $extra' >"$tmp"
   rm -f "$all"
   # The report reads this file as the week's truth; a half-written one would
   # be a week with fewer pull requests in it than really merged.

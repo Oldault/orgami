@@ -15,25 +15,33 @@ daily_cache() {
 
   local merged opened open commits
   log "$COMPANY: $ORG on $date"
+  # A personal account: which included repos the token can read, once, before
+  # the searches (owner_search) that name them.
+  if owner_is_user; then owner_readable; fi
 
-  merged=$(pull_search "org:$ORG is:pr is:merged merged:$date")
-  opened=$(pull_search "org:$ORG is:pr created:$date")
-  open=$(pull_search "org:$ORG is:pr is:open updated:$date")
+  merged=$(owner_search "is:pr is:merged merged:$date")
+  opened=$(owner_search "is:pr created:$date")
+  open=$(owner_search "is:pr is:open updated:$date")
 
-  # One REST search for the whole org. Commits are what a weekly recap built on
-  # merges cannot see: a branch that has not opened a pull request yet.
+  # One REST search for the whole org (for a personal account, one per five
+  # included repos). Commits are what a weekly recap built on merges cannot
+  # see: a branch that has not opened a pull request yet.
   # An empty result is `[]`; a failure is not, and used to look the same. A
   # revoked token would otherwise write a cache saying nobody committed.
-  local err
-  err=$(mktemp)
-  commits=$(gh search commits --owner "$ORG" --author-date "$date" --limit 100 \
-    --json repository,sha,commit,author 2>"$err") || {
-    local msg
-    msg=$(head -c 400 "$err")
+  if owner_is_user; then
+    commits=$(daily_commits_user "$date")
+  else
+    local err
+    err=$(mktemp)
+    commits=$(gh search commits --owner "$ORG" --author-date "$date" --limit 100 \
+      --json repository,sha,commit,author 2>"$err") || {
+      local msg
+      msg=$(head -c 400 "$err")
+      rm -f "$err"
+      die "gh search commits failed for $ORG: ${msg:-no message} — check: gh auth status"
+    }
     rm -f "$err"
-    die "gh search commits failed for $ORG: ${msg:-no message} — check: gh auth status"
-  }
-  rm -f "$err"
+  fi
   [[ -n ${commits// /} ]] || commits='[]'
 
   local tmp
@@ -54,6 +62,31 @@ daily_cache() {
   mv "$tmp" "$out"
 
   echo "$out"
+}
+
+# daily_commits_user <date> — the commit search for a personal account: --owner
+# would read every repository the person has, so it names the readable
+# included ones instead, five to a search like the pull request searches, and
+# merges the answers by sha. The same failure rule as the org search: a failed
+# search dies rather than reading as nobody committing.
+daily_commits_user() {
+  local date=$1 batch r out err msg all='[]'
+  local -a args
+  err=$(mktemp)
+  while IFS= read -r batch; do
+    args=()
+    while IFS= read -r r; do args+=(--repo "$ORG/$r"); done < <(jq -r '.[]' <<<"$batch")
+    out=$(gh search commits "${args[@]}" --author-date "$date" --limit 100 \
+      --json repository,sha,commit,author 2>"$err") || {
+      msg=$(head -c 400 "$err")
+      rm -f "$err"
+      die "gh search commits failed for $(jq -r --arg o "$ORG" 'map($o + "/" + .) | join(", ")' <<<"$batch"): ${msg:-no message} — check: gh auth status"
+    }
+    [[ -n ${out// /} ]] || out='[]'
+    all=$(jq -c --argjson new "$out" '. + $new' <<<"$all")
+  done < <(jq -c '[range(0; length; 5) as $i | .[$i:$i + 5]] | .[]' <<<"$OWNER_REPOS")
+  rm -f "$err"
+  jq -c 'unique_by(.sha)' <<<"$all"
 }
 
 # What the model is allowed to see: intent, not diffs, and no review threads.
