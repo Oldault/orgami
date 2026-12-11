@@ -4,13 +4,16 @@
 
 # orgami reads an organization: its repo list, its `org:` searches, its members.
 # A personal account has none of those endpoints, and GitHub's answer is a bare
-# 404 or an empty search, so the reason is said here instead. Supporting one
-# would mean `users/` and `user:` in every file that names the org, not a flag.
+# 404 or an empty search, so the reason is said here instead. A personal account
+# is read another way — repos/ and repo: over its include list, never its whole
+# list — and only when its config says so (owner_type "user", which init
+# writes), so this refusal is for an organization's config that names one.
 gh_refuse_personal() {
   local type
+  owner_is_user && return 0
   type=$(run_with_timeout 15 gh api "users/$ORG" --jq .type </dev/null 2>/dev/null || true)
   [[ $type == User ]] || return 0
-  die "orgami maps GitHub organizations — $ORG is a personal account. Point $COMPANY at an organization instead: orgami init $COMPANY --org <github-org>"
+  die "orgami maps GitHub organizations — $ORG is a personal account, and $COMPANY is set up as an organization. A personal account is mapped only through the repos named for it: orgami init <company> --org $ORG --include <repo,...>"
 }
 
 # One page of a search, or a death that says why there is none. gh exits

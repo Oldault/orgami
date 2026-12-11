@@ -3,8 +3,9 @@
 # none of them has a terminal. So: init with flags writes the config without
 # asking anything; init or setup without enough flags, and the menu, die at once
 # naming the flags instead of waiting on gum; and each way the gh token can fail
-# to read the organization gets its own reason. A personal account is refused,
-# as scan and pull refuse it.
+# to read the organization gets its own reason. A personal account without
+# --include is refused, as scan and pull refuse one set up as an organization
+# (test/personal_owner_test.sh has the account accepted with it).
 #
 # Also the pieces of the wizard that decide what reaches GitHub: the clone URL
 # follows gh's git_protocol rather than assuming ssh, and a public docs repo is

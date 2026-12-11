@@ -8,25 +8,41 @@ INIT_USAGE='orgami init <company> --org <github-org> [--docs-repo <url> | --no-d
 # What --help adds under the synopsis: the flags whose meaning the synopsis
 # cannot carry.
 INIT_NOTES='
+  --org        an organization, or a personal account; a personal account is
+               mapped only through --include, since its repos are one person'"'"'s
+  --include    map only these repos, by name
   --gh-user    read GitHub as this gh account (gh auth status lists them) — for
                when the active one cannot see the repos; GH_TOKEN, when set, wins'
 
-# init_check_org <org> — can the current gh token read this organization? Each
-# way it cannot gets its own next step, because "check gh auth status" is no help
-# to someone who typed their own login, or whose token lacks one scope.
+# init_check_org <org> [<include JSON array>] — can the current gh token read
+# this organization? Each way it cannot gets its own next step, because "check
+# gh auth status" is no help to someone who typed their own login, or whose
+# token lacks one scope. Sets INIT_OWNER_TYPE: org, or user for a personal
+# account, which is accepted only with an include list.
 init_check_org() {
-  local org=$1 err type st
+  local org=$1 incl=${2:-[]} err type st r
+  INIT_OWNER_TYPE=org
   gh_auth_check
   valid_gh_name "$org" owner ||
     die "'$org' is not a GitHub organization login (letters, digits and single hyphens)"
 
   if ! err=$(gh api "orgs/$org" --jq .login 2>&1 >/dev/null); then
-    # orgami reads an organization's repo list and its org: searches, which a
-    # personal account does not have — the same refusal scan and pull make.
     gh_auth_die "$err"
     type=$(gh api "users/$org" --jq .type 2>/dev/null || true)
-    [[ $type == User ]] &&
-      die "orgami maps GitHub organizations — $org is a personal account. Pass the organization instead: orgami init <company> --org <github-org> (gh org list shows yours)"
+    if [[ $type == User ]]; then
+      # A personal account's repositories are one person's, not a team's: its
+      # side projects, forks and experiments. So it is mapped only through the
+      # repositories named for it, and read through repos/ and repo:, never
+      # its whole list or a user: search.
+      [[ $incl != "[]" ]] ||
+        die "orgami maps GitHub organizations — $org is a personal account, whose repos are one person's, not a team's. Name the ones to map: orgami init <company> --org $org --include <repo,...>"
+      INIT_OWNER_TYPE=user
+      while IFS= read -r r; do
+        gh api "repos/$org/$r" --jq .name >/dev/null 2>&1 ||
+          log "the gh token cannot read $org/$r, so scan will skip it — pick a gh account that can: --gh-user <login> (gh auth status lists them)"
+      done < <(jq -r '.[]' <<<"$incl")
+      return 0
+    fi
     case $err in
       *"Not Found"* | *404*)
         die "no GitHub organization called '$org' — check the spelling (gh org list shows yours)" ;;
@@ -126,15 +142,16 @@ cmd_init() {
     [[ ${ORGAMI_GH_USER-} == "$gh_user" ]] ||
       log "GH_TOKEN or GITHUB_TOKEN is set, so it is used instead of $gh_user while it is — unset it to read as $gh_user"
   fi
-  init_check_org "$org"
+  init_check_org "$org" "$include_json"
 
   local dir
   dir=$(company_dir "$company")
   [[ -f $dir/config.json ]] && die "'$company' already exists at $dir"
   mkdir -p "$dir"/{cache/prs,cache/repos,cache/src,reports,map}
 
-  # $incl, not $include: jq 1.6 reads $include as its module keyword. A config
-  # has no gh_user unless one was asked for, so it reads as it always has.
+  # $incl, not $include: jq 1.6 reads $include as its module keyword. An
+  # organization's config has neither owner_type nor gh_user unless asked for,
+  # so it reads exactly as it always has.
   jq -n \
     --arg company "$company" \
     --arg org "$org" \
@@ -145,10 +162,12 @@ cmd_init() {
     --argjson exclude "$exclude_json" \
     --argjson incl "$include_json" \
     --arg model "${model:-claude-sonnet-5}" \
+    --arg owner_type "$INIT_OWNER_TYPE" \
     --arg gh_user "$gh_user" \
     '{company: $company, org: $org, docs_repo: $docs_repo, docs_path: $docs_path,
       daily: $daily, daily_at: $daily_at,
       exclude: $exclude, include: $incl, report_model: $model}
+     + (if $owner_type == "user" then {owner_type: "user"} else {} end)
      + (if $gh_user != "" then {gh_user: $gh_user} else {} end)' \
     >"$dir/config.json.tmp"
   mv "$dir/config.json.tmp" "$dir/config.json"

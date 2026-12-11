@@ -57,7 +57,8 @@ Setup
   orgami init <name> --org <github-org> --exclude <regex,…>
                                         skip repos whose name matches: '-infra$', not '*-infra'
   orgami init <name> --org <github-org> --include <repo,…>
-                                        map only these repos, by name
+                                        map only these repos, by name; a personal
+                                        account is mapped only this way
   orgami init <name> --org <github-org> --gh-user <login>
                                         read GitHub as that gh account
   orgami join                           pick up an org a colleague already mapped

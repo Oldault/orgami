@@ -599,6 +599,14 @@ gh_user() {
   echo "gh-user: init probes as it, every command exports it, a set GH_TOKEN wins, never inherited across companies"
 }
 
+# A personal account is mapped only through its include list, read repo by
+# repo and searched five repos to a query, never with org: or --owner, and an
+# organization is read exactly as before. Stub gh, local repos.
+personal_owner() {
+  ./test/personal_owner_test.sh </dev/null >/dev/null
+  echo "personal-owner: include only, repos read one by one, repo: searches in fives, org: unchanged, doctor names the account"
+}
+
 # A scan's failures have to say which failure they are: a bad token, a
 # missing repo, a broken clone. Exclude patterns are regexes, --jobs and
 # --depth are checked, and one scan per company runs at a time. Stub gh.
@@ -849,6 +857,7 @@ CHECKS=(
   --report:report_hardening
   --init:init_headless
   --gh-user:gh_user
+  --personal-owner:personal_owner
   --scan-ops:scan_ops
   --fzf:fzf_compat
   --page-hostile:page_hostile

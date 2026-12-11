@@ -300,9 +300,26 @@ gh_user_token() {
   export GH_TOKEN=$tok ORGAMI_GH_USER=$user
 }
 
-# Sets COMPANY, DIR, ORG for the rest of a subcommand, and GH_TOKEN when the
-# company names its gh account.
-# shellcheck disable=SC2034  # ORG is read by the other libs sourced alongside this one
+# gh_reading_as — who GitHub sees, in words, for a message about a repository
+# it would not show; gh_user_hint — that, and how to read as someone else.
+gh_reading_as() {
+  if [[ -n ${ORGAMI_GH_USER-} && -n ${GH_TOKEN-} ]]; then
+    echo "$ORGAMI_GH_USER (gh_user)"
+  elif [[ -n ${GH_TOKEN-} ]]; then
+    echo "the token in GH_TOKEN"
+  elif [[ -n ${GITHUB_TOKEN-} ]]; then
+    echo "the token in GITHUB_TOKEN"
+  else
+    echo "gh's active account"
+  fi
+}
+gh_user_hint() {
+  echo "orgami reads GitHub as $(gh_reading_as); to read as another gh account, set \"gh_user\": \"<login>\" in $DIR/config.json (gh auth status lists them, gh auth login adds one)"
+}
+
+# Sets COMPANY, DIR, ORG and OWNER_TYPE for the rest of a subcommand, and
+# GH_TOKEN when the company names its gh account.
+# shellcheck disable=SC2034  # ORG and OWNER_TYPE are read by the other libs sourced alongside this one
 load_company() {
   COMPANY=$(current_company)
   DIR=$(company_dir "$COMPANY")
@@ -312,12 +329,34 @@ load_company() {
   # config edited by hand or by somebody else's commit is checked once, here.
   valid_gh_name "$ORG" owner ||
     die "'$COMPANY' has org '$ORG' in $DIR/config.json, which is not a GitHub organization name — fix it, or run: orgami init $COMPANY --org <github-org>"
-  local gh_user
-  gh_user=$(cfg gh_user)
+  # One read for both: this runs in every hook call.
+  local gh_user=""
+  IFS=$'\t' read -r OWNER_TYPE gh_user < <(jq -r '[.owner_type // "org", .gh_user // ""] | map(tostring) | @tsv' "$DIR/config.json") || true
+  [[ $OWNER_TYPE == org || $OWNER_TYPE == user ]] ||
+    die "'$COMPANY' has owner_type '$OWNER_TYPE' in $DIR/config.json — it is \"user\" for a personal account and absent for an organization"
   [[ -z $gh_user ]] || valid_gh_name "$gh_user" owner ||
     die "'$COMPANY' has gh_user '$gh_user' in $DIR/config.json, which is not a GitHub login — fix it, or remove it to use gh's active account"
   gh_user_token "$gh_user"
   mkdir -p "$DIR"/{cache/prs,cache/repos,cache/src,reports,map}
+}
+
+# owner_is_user — the company maps a personal account. Its repositories are one
+# person's, so orgami reads only the ones its include list names, never the
+# account's whole list or a user: search.
+owner_is_user() { [[ ${OWNER_TYPE:-org} == user ]]; }
+
+# owner_include — a personal account's include list, as a JSON array. A config
+# that says "user" and names nothing would otherwise read as nothing to do.
+owner_include() {
+  local incl r
+  incl=$(jq -c '[.include // [] | if type == "array" then .[] else . end | strings]' "$DIR/config.json")
+  [[ $incl != "[]" ]] ||
+    die "$ORG is a personal account and $DIR/config.json includes no repository — name them: jq '.include = [\"<repo>\"]', or run: orgami init <name> --org $ORG --include <repo,...>"
+  while IFS= read -r r; do
+    valid_gh_name "$r" repo ||
+      die "'$r' in the include list of $DIR/config.json is not a repository name — fix it"
+  done < <(jq -r '.[]' <<<"$incl")
+  printf '%s\n' "$incl"
 }
 
 # cfg <jq-path> [default]

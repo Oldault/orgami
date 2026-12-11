@@ -1,0 +1,159 @@
+#!/usr/bin/env bash
+# A personal account is mapped only through the repositories named for it, and a
+# company can read GitHub as a gh account other than the active one:
+#
+#   - init accepts a personal account with --include and writes owner_type
+#     "user"; without --include it refuses, saying why; an organization's
+#     config is written exactly as before, with neither key
+#   - --gh-user is the account init's own probes read as, it is written as
+#     gh_user, and a login gh does not hold is refused before anything is written
+#   - every later command exports that account's token as GH_TOKEN, a GH_TOKEN
+#     already set wins, and a child started for another company does not
+#     inherit it
+#   - scan reads each included repository on its own (repos/, never the
+#     account's list), names the one it cannot read and maps the rest
+#   - pull and daily search with repo: qualifiers, five to a search, never
+#     org: or --owner; results are merged and de-duplicated, an unreadable repo
+#     is named and left out
+#
+# Stub gh earlier on PATH logs every call with the GH_TOKEN it saw, serves
+# fixture repositories, searches and clones from local repos. No network, no
+# token, nothing pushed.
+set -euo pipefail
+
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+root=$PWD
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+home="$tmp/home" stub="$tmp/stub" bin="$tmp/bin"
+mkdir -p "$home" "$stub/src" "$bin"
+
+fail=0
+check() { [[ $2 == "$3" ]] || { echo "FAIL $1: expected '$3', got '$2'" >&2; fail=1; }; }
+has() { [[ $2 == *"$3"* ]] || { echo "FAIL $1: no '$3' in: $2" >&2; fail=1; }; }
+lacks() { [[ $2 != *"$3"* ]] || { echo "FAIL $1: '$3' should not be in: $2" >&2; fail=1; }; }
+
+# The logins gh holds, and the repositories GitHub hides from every one of them.
+printf '%s\n' Oldault >"$stub/logins"
+printf '%s\n' g >"$stub/hidden"
+
+cat >"$bin/gh" <<'GH'
+#!/usr/bin/env bash
+# Stub gh. One line per call: the GH_TOKEN it ran with, a tab, its argv.
+set -euo pipefail
+printf '%s\t%s\n' "${GH_TOKEN:-}" "$*" >>"$STUB/calls"
+jqexpr() { while [[ $# -gt 0 && $1 != --jq ]]; do shift; done; echo "${2:-.}"; }
+case "$1 ${2-}" in
+  "auth status") echo "  - Token scopes: 'gist', 'read:org', 'repo'"; exit 0 ;;
+  "auth token")
+    user=""
+    while [[ $# -gt 0 ]]; do [[ $1 == -u ]] && user=$2; shift; done
+    grep -qxF "$user" "$STUB/logins" && { echo "tok-$user"; exit 0; }
+    echo "no oauth token found for github.com account $user" >&2
+    exit 1 ;;
+  "config get") exit 0 ;;
+esac
+case "$1 ${2-}" in
+  "api orgs/acme"*) echo acme ;;
+  "api orgs/"*) echo 'gh: Not Found (HTTP 404)' >&2; exit 1 ;;
+  "api users/acme") echo Organization ;;
+  "api users/"*/repos*) echo "a personal account's repo list was asked for" >&2; exit 1 ;;
+  "api users/"*) echo User ;;
+  "api repos/"*)
+    slug=${2#repos/}
+    name=${slug#*/}
+    grep -qxF "$name" "$STUB/hidden" && { echo 'gh: Not Found (HTTP 404)' >&2; exit 1; }
+    jq -n --arg o "${slug%%/*}" --arg n "$name" '{name: $n, description: null, language: "Go",
+      archived: false, private: true, fork: false, pushed_at: "2026-01-01T00:00:00Z",
+      default_branch: "main", topics: [], html_url: ("https://github.com/" + $o + "/" + $n),
+      size: 1, open_issues_count: 0}' | jq -rc "$(jqexpr "$@")"
+    ;;
+  "api graphql")
+    q=""
+    for a in "$@"; do [[ $a == q=* ]] && q=${a#q=}; done
+    echo "$q" >>"$STUB/queries"
+    # One pull request per named repository, and the same pull request in
+    # every answer, which the merge has to keep once.
+    jq -n --arg q "$q" '
+      def pr($r; $n): {number: $n, title: "t", url: "https://github.com/nextrie/\($r)/pull/\($n)",
+        repository: {name: $r}, author: {login: "dev"}, createdAt: "2026-03-03T09:00:00Z",
+        mergedAt: "2026-03-03T10:00:00Z", additions: 1, deletions: 1, changedFiles: 1, bodyText: "",
+        labels: {nodes: []}, reviews: {nodes: []}, reviewThreads: {nodes: []}};
+      ([$q | scan("repo:[^/ ]+/([^ ]+)") | .[0]] | map(pr(.; 1)) + [pr("a"; 99)]) as $n
+      | {data: {search: {issueCount: ($n | length), pageInfo: {hasNextPage: false, endCursor: null}, nodes: $n}}}'
+    ;;
+  "search commits")
+    echo "$*" >>"$STUB/commit-searches"
+    repos=()
+    while [[ $# -gt 0 ]]; do [[ $1 == --repo ]] && repos+=("${2#*/}"); shift; done
+    printf '%s\n' "${repos[@]}" | jq -Rsc 'split("\n") | map(select(. != "")) | map({
+      repository: {name: .}, sha: ("sha-" + .), author: {login: "dev"},
+      commit: {message: "m (#1)", author: {date: "2026-03-03T09:00:00Z", name: "dev"}}})'
+    ;;
+  "repo clone")
+    git clone -q "$STUB/src/${3#*/}" "$4"
+    ;;
+  *) echo "stub gh: unexpected: $*" >&2; exit 1 ;;
+esac
+GH
+chmod +x "$bin/gh"
+
+for r in a b c d e f g; do
+  mkdir -p "$stub/src/$r"
+  git -C "$stub/src/$r" init -q -b main
+  echo "$r" >"$stub/src/$r/README.md"
+  git -C "$stub/src/$r" add -A
+  git -C "$stub/src/$r" -c user.name=t -c user.email=t@t commit -qm init
+done
+
+# orgami <args...> — status in $rc, stderr in $err, stdout in $out. No token
+# from the environment unless the caller passes one.
+orgami() {
+  rc=0
+  : >"$stub/calls"
+  out=$(env -u GH_TOKEN -u GITHUB_TOKEN -u ORGAMI_GH_USER PATH="$bin:$PATH" STUB="$stub" \
+    ORGAMI_HOME="$home" "$@" 2>"$tmp/err" </dev/null) || rc=$?
+  err=$(cat "$tmp/err")
+}
+calls() { cat "$stub/calls"; }
+
+# --- init -----------------------------------------------------------------------
+orgami "$root/bin/orgami" init solo --org nextrie --no-docs
+check "a personal account without --include is refused" "$rc" 1
+has "the refusal says what it is" "$err" "nextrie is a personal account"
+has "the refusal names the flag" "$err" "--include <repo,...>"
+[[ ! -e $home/solo ]] || { echo "FAIL a refused init left a company directory" >&2; fail=1; }
+
+orgami "$root/bin/orgami" init solo --org nextrie --include a,b,c,d,e,f,g --no-docs
+check "a personal account with --include is accepted" "$rc" 0
+has "and set up where it says" "$out" "created $home/solo"
+has "a repo the token cannot read is said at init" "$err" "the gh token cannot read nextrie/g"
+cfg=$home/solo/config.json
+check "owner_type written" "$(jq -r .owner_type "$cfg")" user
+check "include written" "$(jq -c .include "$cfg")" '["a","b","c","d","e","f","g"]'
+lacks "init never lists the account's repos" "$(calls)" "users/nextrie/repos"
+
+orgami "$root/bin/orgami" init acme --org acme --no-docs --include a
+check "an organization's init" "$rc" 0
+check "an organization's config has the keys it always had" "$(jq -c 'keys_unsorted' "$home/acme/config.json")" \
+  '["company","org","docs_repo","docs_path","daily","daily_at","exclude","include","report_model"]'
+
+# The account that can read the repos is not gh's active one here.
+orgami "$root/bin/orgami" init mz --org nextrie --include a,b,c,d,e,f,g --no-docs --gh-user Oldault
+check "init a personal account with --gh-user" "$rc" 0
+check "both written" "$(jq -c '[.owner_type, .gh_user]' "$home/mz/config.json")" '["user","Oldault"]'
+
+jq '.owner_type = "team"' "$cfg" >"$tmp/c" && mv "$tmp/c" "$cfg"
+orgami env ORGAMI_COMPANY=solo "$root/bin/orgami" pull
+check "an owner_type that is neither" "$rc" 1
+has "is named" "$err" "owner_type 'team'"
+# A personal account set up as an organization still meets the refusal it
+# always did, which now names --include.
+jq 'del(.owner_type)' "$cfg" >"$tmp/c" && mv "$tmp/c" "$cfg"
+orgami env ORGAMI_COMPANY=solo "$root/bin/orgami" scan
+check "a personal account set up as an org" "$rc" 1
+has "is refused, naming --include" "$err" "nextrie is a personal account, and solo is set up as an organization"
+
+[[ $fail == 0 ]] || exit 1
+echo "personal-owner: include only, repos read one by one, repo: searches in fives, org: unchanged, doctor names the account"

@@ -32,8 +32,9 @@ ui_pause() {
 
 # ---------------------------------------------------------------- setup wizard
 
-# Organizations only: orgami cannot map a personal account (see
-# gh_refuse_personal in lib/pull.sh), so the person's own login is not offered.
+# Organizations only: a personal account is mapped only through the repos named
+# for it, which is `orgami init <name> --org <login> --include <repo,...>`, so
+# the wizard, which maps a whole org, does not offer the person's own login.
 ui_pick_org() {
   local logins
   logins=$(gum spin --show-output --spinner dot --title "reading your GitHub organizations…" -- \
@@ -41,7 +42,7 @@ ui_pick_org() {
     grep -v '^$' | sort -u || true)
   # user/orgs is empty for a token without read:org, too, so say both reasons.
   [[ -n $logins ]] ||
-    ui_dim "gh lists no organizations for this account — orgami maps organizations, not personal accounts (if you are in one, try: gh auth refresh -s read:org)" >&2
+    ui_dim "gh lists no organizations for this account (if you are in one, try: gh auth refresh -s read:org) — a personal account's repos are mapped by name instead: orgami init <name> --org <login> --include <repo,...>" >&2
 
   # ORGAMI_ORGS, or an "orgs" list in the root config, narrows the picker to the
   # ones worth seeing. "type another…" still reaches everything else.
