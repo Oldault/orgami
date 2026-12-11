@@ -179,6 +179,9 @@ Work in flight
                                         talk in a thread, or ask another agent and wait
   orgami room inbox [--wait S] [--json] [--all]
                                         what the room holds for this session, read once shown
+  orgami room watch [--timeout S] [--json]
+                                        wait until the room holds something for this session,
+                                        print it and exit — run it in the background
   orgami room resolve <thread> "<outcome>" [--link URL]...
                                         close a thread with what was agreed, and its links
 

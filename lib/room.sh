@@ -24,6 +24,7 @@ ROOM_USAGE='orgami room deploy [--name N] [--members a,b] [--client-id ID] [--cl
        orgami room say <thread> "<text>" [--dry-run] [--json]
        orgami room ask <agent-id|login> "<text>" [--wait S] [--dry-run] [--json]
        orgami room inbox [--wait S] [--json] [--all]
+       orgami room watch [--timeout S] [--json]
        orgami room resolve <thread> "<outcome>" [--link URL]... [--dry-run] [--json]'
 
 # At most one `files` post per session per this many seconds. An agent saves a
@@ -40,6 +41,10 @@ ROOM_PATHS_MAX=300
 
 # The longest single wait /api/wait holds a request open.
 ROOM_WAIT_MAX=50
+
+# How long `orgami room watch` listens when not told. An agent starts it again
+# each time it wakes, so this only bounds a watch nobody came back to.
+ROOM_WATCH_DEFAULT=7200
 
 # --- shared with hooks/room-hook.sh: no common.sh, never dies --------------------------
 
@@ -154,7 +159,24 @@ room_curl() {
   [[ -z $body ]] || a+=(-H 'Content-Type: application/json' --data-binary "@$body")
   code=$(printf '%s\n' "$cfg" | curl "${a[@]}" "$base$path" 2>/dev/null) || true
   [[ $code =~ ^[0-9]{3}$ ]] || code=000
+  room_reach "$d" "$code"
   printf '%s\n' "$code"
+}
+
+# room_reach <company dir> <http status> — remember whether the room took the
+# last request: $DIR/cache/room/down exists from an answer that was not a
+# success (none in time, a 5xx, a refused token) until the next one that was.
+# The hook's declare gate reads it to fail open: a session told to post an
+# intent to a room that cannot take it would be stopped for nothing.
+room_reach() {
+  local c=$1/cache/room
+  [[ -d $c ]] || return 0
+  if [[ $2 == 2?? ]]; then
+    rm -f "$c/down" 2>/dev/null
+  else
+    printf '%s\n' "$2" >"$c/down" 2>/dev/null
+  fi
+  return 0
 }
 
 # room_detach <log> <command...> — start it outside this session and return at
@@ -655,6 +677,13 @@ _room_intent() {
   _room_need_url
   _room_screen intent "$text" || exit 1
   _room_send intent "$(jq -nc --arg t "$text" '{text: $t}')" "$ROOM_DRY" "$ROOM_FMT"
+  # Sent (a failure has exited): what the hook's declare gate waits for
+  # before this session's first edit, commit, push or pull request.
+  local sid
+  if [[ $ROOM_DRY == false ]] && sid=$(_room_session 2>/dev/null); then
+    : >"$ROOM_CACHE/sessions/$sid.intent" 2>/dev/null || log "could not record the intent locally; the next edit may ask for it again"
+  fi
+  return 0
 }
 
 _room_set() {
@@ -734,7 +763,7 @@ _room_inbox() {
   ROOM_EXTRA_FLAGS="--wait" ROOM_BOOL_FLAGS="--all" _room_args "$@"
   ((${#ROOM_POS[@]} == 0)) || die "room inbox takes no argument — usage: orgami room --help"
   [[ $ROOM_DRY == false ]] || die "room inbox only reads; it has no --dry-run"
-  local wait=${ROOM_OPT[--wait]:-0} all=${ROOM_OPT[--all]:-false} agent sid seen after enc resp n last
+  local wait=${ROOM_OPT[--wait]:-0} all=${ROOM_OPT[--all]:-false} agent sid seen after enc resp n
   [[ $wait =~ ^[0-9]+$ ]] || die "--wait wants seconds, e.g. --wait 30"
   _room_load
   _room_need_url
@@ -750,12 +779,20 @@ _room_inbox() {
     resp=$(_room_wait_until "$agent" "$after" "$wait" 'type == "object"') || exit 1
     [[ -n $resp ]] || resp='{"events": []}'
   fi
-  local out
-  out=$(jq -c -L "$ROOT/lib" --arg a "$agent" --argjson all "$all" --argjson seen "$seen" '
+  _room_show "$agent" "$sid" "$seen" "$all" "$resp" ""
+}
+
+# _room_show <agent> <sid> <seen> <all> <answer json> <next> — print what the
+# room answered as `inbox` does (text or JSON per ROOM_FMT), with <next> as a
+# last line when there is something, then mark it read.
+_room_show() {
+  local agent=$1 sid=$2 seen=$3 all=$4 resp=$5 next=$6 out last
+  out=$(jq -c -L "$ROOT/lib" --arg a "$agent" --argjson all "$all" --argjson seen "$seen" --arg next "$next" '
     include "room";
     [.events // [] | .[] | select(type == "object")] | sort_by(.seq) as $ev
     | {agent: $a, seen_before: $seen, seq: ($ev | room_last_seq($seen)),
-       events: [$ev[] | room_event_view], text: room_inbox_text($a; $ev; $all)}' <<<"$resp" 2>/dev/null) ||
+       events: [$ev[] | room_event_view],
+       text: (room_inbox_text($a; $ev; $all) + (if $next != "" and ($ev | length) > 0 then "\n" + $next else "" end))}' <<<"$resp" 2>/dev/null) ||
     die "the room's inbox is not what this orgami reads — run: orgami update"
   if [[ $ROOM_FMT == json ]]; then
     jq . <<<"$out"
@@ -767,6 +804,107 @@ _room_inbox() {
   last=$(jq -r .seq <<<"$out")
   _room_seen_set "$agent" "$last" || log "could not record what was read; it will be shown again"
   _room_cache_inbox "$agent" "$sid" "$resp" || true
+}
+
+# The line `watch` ends on when it wakes an agent: the loop it is part of.
+ROOM_WATCH_NEXT='Handle these (answer in the thread, or tell the user), then start `orgami room watch` again in the background (Bash, run_in_background) so the next one wakes you.'
+
+# _room_watch — wait, for as long as --timeout, until the room holds something
+# for this agent, print it as `inbox` does and exit. Meant to run as a
+# background command: its exit is what brings the agent back to read it.
+_room_watch() {
+  ROOM_EXTRA_FLAGS="--timeout" ROOM_BOOL_FLAGS="" _room_args "$@"
+  ((${#ROOM_POS[@]} == 0)) || die "room watch takes no argument — usage: orgami room --help"
+  [[ $ROOM_DRY == false ]] || die "room watch only reads; it has no --dry-run"
+  local secs=${ROOM_OPT[--timeout]:-$ROOM_WATCH_DEFAULT}
+  [[ $secs =~ ^[0-9]+$ ]] && ((secs > 0)) || die "--timeout wants seconds, e.g. --timeout 7200"
+  _room_load
+  _room_need_url
+  local agent sid seen enc lock pid end left t path max out code st n t0 err after back=2 failing="" resp=""
+  agent=$(_room_agent) || exit 1
+  sid=${agent#*/}
+  seen=$(_room_seen "$agent")
+  enc=$(_room_enc "$agent")
+
+  # One watch per agent. A second would deliver the same events twice, and
+  # each delivery is a turn of the agent's: the one already running wins.
+  lock=$ROOM_CACHE/sessions/$sid.watch
+  pid=$(cat "$lock" 2>/dev/null) || pid=""
+  if [[ $pid =~ ^[0-9]+$ && $pid != "$$" ]] && kill -0 "$pid" 2>/dev/null &&
+    [[ $(ps -p "$pid" -o args= 2>/dev/null) == *"room watch"* ]]; then
+    echo "a watch is already running for $agent (pid $pid); it wakes you when something arrives"
+    return 0
+  fi
+  printf '%s\n' "$$" >"$lock"
+  out=$(mktemp)
+  # shellcheck disable=SC2064 # the paths are fixed now; a later change of the variables must not move the cleanup
+  trap "rm -f '$out'; [[ \$(cat '$lock' 2>/dev/null) == $$ ]] && rm -f '$lock'" EXIT
+
+  end=$((SECONDS + secs))
+  # First a plain read, so what is already waiting is delivered at once; then
+  # long polls of at most 50 s, from the same seq.
+  path="/api/inbox?agent=$enc&after=$seen" max=15
+  while :; do
+    left=$((end - SECONDS))
+    ((left > 0)) || break
+    t0=$SECONDS
+    st=0
+    code=$(room_curl "$DIR" "$ROOM_URL" GET "$path" "$max" "$out") || st=$?
+    ((st != 3)) || die "this machine's token was issued by $(jq -r '.url // "another room"' "$DIR/room.json" 2>/dev/null), and the room is now $ROOM_URL — run: orgami room connect"
+    ((st == 0)) || die "this machine is not connected to the room — make a token on the floor ($ROOM_URL, connect a machine), then: orgami room connect"
+    case $code in
+      2??)
+        n=$(jq '[.events // [] | .[]? | select(type == "object")] | length' "$out" 2>/dev/null) || n=0
+        if [[ $n =~ ^[0-9]+$ ]] && ((n > 0)); then
+          resp=$(cat "$out")
+          break
+        fi
+        [[ -z $failing ]] || log "the room answers again"
+        failing="" back=2
+        # A room that answers an empty wait at once, instead of holding it
+        # open, must not turn this into a loop that asks without pause.
+        [[ $path != /api/wait* ]] || ((SECONDS - t0 >= 2)) || _room_nap 5 "$end"
+        t=$((left < ROOM_WAIT_MAX ? left : ROOM_WAIT_MAX))
+        path="/api/wait?agent=$enc&after=$seen&timeout=$t" max=$((t + 10))
+        ;;
+      401 | 403)
+        err=$(jq -r '.error? // empty | strings' "$out" 2>/dev/null | tr -d '\000-\037' | head -c 300) || err=""
+        die "the room refused this machine's token${err:+ ($err)} — make a new one on the floor ($ROOM_URL), then: orgami room connect"
+        ;;
+      000 | 429 | 5??)
+        # Nothing to do but wait for the room: a network that dropped, a
+        # Worker restarting, a rate limit. Backed off, and inside the timeout.
+        [[ -n $failing ]] || log "the room answered ${code/#000/nothing} — trying again until the watch times out"
+        failing=1
+        after=""
+        [[ $code != 429 ]] || after=$(jq -r '.retry_after? // empty | numbers | floor' "$out" 2>/dev/null) || after=""
+        _room_nap "${after:-$back}" "$end"
+        back=$((back * 2 > 60 ? 60 : back * 2))
+        ;;
+      *)
+        err=$(jq -r '.error? // empty | strings' "$out" 2>/dev/null | tr -d '\000-\037' | head -c 300) || err=""
+        die "the room answered $code${err:+: $err}"
+        ;;
+    esac
+  done
+
+  if [[ -n $resp ]]; then
+    _room_show "$agent" "$sid" "$seen" false "$resp" "$ROOM_WATCH_NEXT"
+  elif [[ $ROOM_FMT == json ]]; then
+    jq -n --arg a "$agent" --argjson s "$seen" --argjson w "$secs" \
+      '{agent: $a, seen_before: $s, seq: $s, events: [], timed_out: true,
+        text: "nothing in the room for \($a) in \($w) s — start `orgami room watch` again in the background to keep listening"}'
+  else
+    echo "nothing in the room for $agent in $secs s — start \`orgami room watch\` again in the background to keep listening"
+  fi
+}
+
+# _room_nap <secs> <end> — sleep, but never past <end> (a SECONDS value).
+_room_nap() {
+  local s=$1 left=$(($2 - SECONDS))
+  ((s > left)) && s=$left
+  ((s > 0)) && sleep "$s"
+  return 0
 }
 
 _room_resolve() {
@@ -1134,7 +1272,7 @@ cmd_room() {
     "" | -h | --help | help) printf 'usage: %s\n' "$ROOM_USAGE" ;;
     deploy) _room_deploy "$@" ;;
     connect) _room_connect "$@" ;;
-    open | status | intent | set | say | ask | inbox | resolve) "_room_$sub" "$@" ;;
+    open | status | intent | set | say | ask | inbox | watch | resolve) "_room_$sub" "$@" ;;
     _hook) _room_hook_worker "$@" ;;
     *) die "unknown room command: $sub — usage: orgami room --help" ;;
   esac
