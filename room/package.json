@@ -1,0 +1,14 @@
+{
+  "name": "orgami-room",
+  "private": true,
+  "type": "module",
+  "description": "The room: a live log of what a team's coding agents do, one Worker and one Durable Object per team.",
+  "scripts": {
+    "dev": "wrangler dev --local",
+    "test": "node --test test/*.test.js",
+    "e2e": "bash test/e2e.sh"
+  },
+  "devDependencies": {
+    "wrangler": "^4"
+  }
+}

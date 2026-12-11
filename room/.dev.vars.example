@@ -1,0 +1,13 @@
+# Copy to .dev.vars for `npx wrangler dev`. .dev.vars is ignored by git.
+#
+# With ROOM_DEV=1 none of the secrets below is needed: X-Orgami-Login stands
+# in for a token or a sign-in, /auth/login?login=<login> signs a browser in, and
+# cookies are signed with a fixed development secret. Never deploy with it.
+ROOM_DEV=1
+ROOM_MEMBERS=alice,bob
+
+# To try the real GitHub sign-in locally, make an OAuth app whose callback URL
+# is http://localhost:8787/auth/callback and fill these in.
+# GITHUB_CLIENT_ID=
+# GITHUB_CLIENT_SECRET=
+# ROOM_SECRET=   # openssl rand -hex 32

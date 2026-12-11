@@ -405,7 +405,8 @@ if command -v python3 >/dev/null 2>&1; then
     '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"orgami_messages","arguments":{"all":true}}}' |
     ORGAMI_BIN="$ROOT/bin/orgami" python3 "$ROOT/lib/mcp.py")
   check "mcp: orgami_messages listed" "$(jq -r 'select(.id == 1) | [.result.tools[].name | select(. == "orgami_messages")] | length' <<<"$mout")" 1
-  check "mcp: no tool posts" "$(jq -r 'select(.id == 1) | [.result.tools[].name | select(test("say|post|send"))] | length' <<<"$mout")" 0
+  # The room's tools post to the team's own room (docs/room.md); nothing posts to GitHub.
+  check "mcp: no tool posts to GitHub" "$(jq -r 'select(.id == 1) | [.result.tools[].name | select(test("say|post|send") and (startswith("orgami_room_") | not))] | length' <<<"$mout")" 0
   has "mcp: the messages, quoted apart" "$(jq -c 'select(.id == 2) | .result.structuredContent.messages[0].quoted' <<<"$mout")" '"text":'
 else
   echo "skip mcp: no python3"

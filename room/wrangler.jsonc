@@ -1,0 +1,33 @@
+// One team's room: this Worker and one Durable Object (ROOM), on the team's own
+// Cloudflare account, inside the free tier. `orgami room deploy` fills the
+// vars and sets the secrets; see docs/room.md, "Configuration".
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "orgami-room",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-09-01",
+  "durable_objects": {
+    "bindings": [{ "name": "ROOM", "class_name": "Room" }]
+  },
+  // SQLite-backed Durable Objects are the ones on the free plan, and the room
+  // keeps its log in SQL.
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }],
+  "assets": {
+    // The floor. Requests for files are served from here without waking the
+    // Worker; the API and the sign-in routes run the Worker first.
+    "directory": "./public",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*", "/auth/*"]
+  },
+  "vars": {
+    "ROOM_NAME": "room",
+    "ROOM_ORG": "",
+    "ROOM_MEMBERS": "",
+    "ROOM_HOT": "package-lock.json,*.lock",
+    // "1" lets X-Orgami-Login stand in for a token or a sign-in, on a loopback
+    // host only. A deployed room must never set it.
+    "ROOM_DEV": "0"
+  }
+  // Secrets, never in this file: GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET,
+  // ROOM_SECRET (wrangler secret put, or .dev.vars for wrangler dev).
+}
