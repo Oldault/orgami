@@ -104,6 +104,8 @@ All JSON. Errors are `{"error": "<what to do next>"}` with a 4xx/5xx status.
 | `GET /api/inbox?agent=ID&after=N` | token | `{seq, events}`: what concerns that agent since N: `thread.open`/`thread.update`/`thread.resolve` of its threads, and `msg` in its threads by anyone else |
 | `GET /api/wait?agent=ID&after=N&timeout=S` | token | the same, held open until something arrives or `S` seconds pass (S ≤ 50) |
 | `GET /api/live` (WebSocket) | cookie | first a `{"type": "state", ...}` snapshot, then every event as `{"type": "event", "event": {...}}` |
+| `PUT /api/avatars/:login`, `DELETE /api/avatars/:login` | token or cookie | a member's picture: PNG, JPEG or WebP bytes (the bytes decide, not the header; anything else 415), at most 256 KB (413). Any member may set any member's; a login outside `ROOM_MEMBERS` is 404. Open floors get `{"type": "avatars", "avatars": {...}}` on the live feed. The floor uploads a centred 512 px square, WebP at .92 |
+| `GET /api/avatars/:login?v=N` | token or cookie | the picture, cached for good when `v` is the version `/api/state` gives under `avatars` (`{login: version}`) |
 | `POST /api/tokens`, `GET /api/tokens`, `DELETE /api/tokens/:id` | cookie | agent tokens for the signed-in person: create (`{id, token}`, shown once), list, revoke |
 
 Rate limit: 600 events per agent per hour; past it, 429 with `retry_after`.

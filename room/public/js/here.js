@@ -2,7 +2,7 @@
    folded away under them. Picking an agent filters the feed to it. */
 import { h, ago } from "./dom.js";
 import { lanesNow, isLive } from "./fold.js";
-import { nameEl, authorOf } from "./feed.js";
+import { nameEl, authorOf, monogram } from "./feed.js";
 
 const STATES = ["working", "waiting", "blocked", "idle", "done"];
 let endedOpen = false;
@@ -22,7 +22,8 @@ function agentEl(l, ctx) {
       type: "button", "data-id": l.id, class: "agent" + (on ? " is-on" : "") + (st.key === "ended" ? " is-ended" : ""), "aria-pressed": String(on),
       title: on ? "Show everyone" : "Show only " + l.id, onclick: () => ctx.onFilter(on ? null : l.id) },
     h("span", { class: "agent__top" },
-      h("span", { class: "state state--" + st.key, title: st.word }, h("span", { class: "mk", "aria-hidden": "true" }), h("span", { class: "sr-only" }, st.word + ", ")),
+      h("span", { class: "agent__face" }, monogram(authorOf({ id: l.id, login: l.login }), "mono-gram--s"),
+        h("span", { class: "state state--" + st.key, title: st.word }, h("span", { class: "mk", "aria-hidden": "true" }), h("span", { class: "sr-only" }, st.word + ", "))),
       nameEl(authorOf({ id: l.id, login: l.login }), { tag: false }),
       h("span", { class: "agent__ago", "data-t": l.last != null ? String(l.last) : null }, ago(l.last, ctx.now))),
     h("span", { class: "agent__where" }, l.machine ? h("span", { class: "agent__machine" }, l.machine) : null,

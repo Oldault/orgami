@@ -6,7 +6,7 @@
    at once, `&theme=light|dark`. */
 import { h, $, ms } from "./dom.js";
 import { emptyState, apply, fromSnapshot, attachMessages, isLive, openThreads, lanesNow, ROOM } from "./fold.js";
-import { buildFeed, renderFeed, short } from "./feed.js";
+import { buildFeed, renderFeed, short, setAvatars, monogram } from "./feed.js";
 import { renderHere, refreshAges } from "./here.js";
 import { createPane } from "./thread.js";
 import { createComposer } from "./composer.js";
@@ -52,6 +52,64 @@ let loading = false;       // a bulk redraw: the log region should not read it a
 let toBottom = false;      // the reader just wrote: follow it down
 
 const now = () => Date.now();
+
+/* --- pictures ----------------------------------------------------------------
+   A member's picture replaces their initial everywhere. When one changes, the
+   feed is drawn again from scratch, quietly, so every row picks it up. */
+let picsKey = "{}";
+function takeAvatars(map) {
+  const key = JSON.stringify(map || {});
+  if (key === picsKey) return;
+  picsKey = key;
+  setAvatars(map);
+  el.list.replaceChildren();
+  loading = true;
+  drawWho();
+  render();
+}
+
+/* Cut to a centred square of 512 px, drawn with high-quality smoothing and
+   kept as WebP at .92 (JPEG where the browser cannot write WebP): sharp at
+   three times the largest size the floor draws it, and under the room's
+   256 KB. */
+const PIC = 512;
+async function squarePicture(file) {
+  const bmp = await createImageBitmap(file);
+  const side = Math.min(bmp.width, bmp.height);
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = Math.min(PIC, side);
+  const g = canvas.getContext("2d");
+  g.imageSmoothingEnabled = true; g.imageSmoothingQuality = "high";
+  g.drawImage(bmp, (bmp.width - side) / 2, (bmp.height - side) / 2, side, side, 0, 0, canvas.width, canvas.height);
+  bmp.close();
+  const blob = type => new Promise(r => canvas.toBlob(r, type, 0.92));
+  let out = await blob("image/webp");
+  if (!out || out.type !== "image/webp") out = await blob("image/jpeg");
+  return out;
+}
+
+async function uploadPicture(file) {
+  if (!file || !me) return;
+  try {
+    const pic = await squarePicture(file);
+    const res = await fetch("/api/avatars/" + encodeURIComponent(me), { method: "PUT", credentials: "same-origin", headers: { "content-type": pic.type }, body: pic });
+    const data = await res.json().catch(() => null);
+    if (!res.ok) throw new Error(data && data.error ? data.error : "the room answered " + res.status);
+    takeAvatars(data.avatars);
+    say("Your picture is set.");
+  } catch (x) {
+    say("The picture was not set: " + (x.message || "it could not be read"));
+  }
+}
+
+function drawWho() {
+  if (!me) return;
+  if (DEMO) { el.who.replaceChildren(h("span", { class: "who__login" }, me), h("span", { class: "who__note" }, " in the demo")); return; }
+  const input = h("input", { type: "file", accept: "image/png,image/jpeg,image/webp", class: "sr-only", tabindex: "-1",
+    onchange: e => { const f = e.target.files && e.target.files[0]; e.target.value = ""; uploadPicture(f); } });
+  el.who.replaceChildren(h("button", { type: "button", class: "who__pic", title: "Change your picture", onclick: () => input.click() },
+    monogram({ kind: "person", login: me }, "mono-gram--s"), h("span", { class: "who__login" }, me), h("span", { class: "sr-only" }, ", change your picture")), input);
+}
 
 /* --- drawing ----------------------------------------------------------------- */
 let queued = false;
@@ -360,7 +418,7 @@ async function startLive() {
   el.signin.hidden = true; el.app.hidden = false;
   el.roomName.textContent = who.room || "room";
   document.title = (who.room || "room") + ", the floor";
-  el.who.replaceChildren(h("span", { class: "who__login" }, me));
+  drawWho();
 
   let loaded = false;
   connectLive({
@@ -373,6 +431,7 @@ async function startLive() {
       org = snap.org || org;
       const snapshotSeq = Number(snap.seq) || 0;
       snapshotSeen = true;
+      takeAvatars(snap.avatars);
       const fresh = fromSnapshot(snap);
       attachMessages(fresh, history);
       for (const ev of history) if (ev.seq > snapshotSeq) apply(fresh, ev);
@@ -391,6 +450,7 @@ async function startLive() {
         say("The history did not load: " + x.message);
       }
     },
+    onAvatars: takeAvatars,
     async onEvent(ev) {
       if (typeof ev.seq !== "number") return;
       if (ev.seq > state.seq + 1 && state.seq > 0) {

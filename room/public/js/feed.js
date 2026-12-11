@@ -47,7 +47,22 @@ export function nameEl(a, opts = {}) {
     opts.tag === false ? null : h("span", { class: "tag tag--person" }, "person"));
 }
 
+/* Pictures: login -> version, from /api/state and the live socket. A member
+   with one is drawn with it everywhere; the others keep their initial. */
+let pics = {};
+export function setAvatars(map) { pics = map && typeof map === "object" ? map : {}; }
+export function avatarUrl(login) {
+  const l = String(login || "").toLowerCase();
+  const k = Object.keys(pics).find(x => x.toLowerCase() === l);
+  return k ? `/api/avatars/${encodeURIComponent(k)}?v=${encodeURIComponent(String(pics[k]))}` : null;
+}
+
 export function monogram(a, cls) {
+  const url = a && avatarUrl(a.login);
+  if (url) {
+    return h("img", { class: "mono-gram mono-gram--img" + (a.kind === "person" ? " mono-gram--person" : "") + (cls ? " " + cls : ""),
+      src: url, alt: "", "aria-hidden": "true", decoding: "async", title: a.login, draggable: "false" });
+  }
   const letter = (a && a.login ? a.login : "?").replace(/^[^a-z0-9]+/i, "").charAt(0).toUpperCase() || "?";
   return h("span", { class: "mono-gram" + (a && a.kind === "person" ? " mono-gram--person" : "") + (cls ? " " + cls : ""), "aria-hidden": "true" }, letter);
 }

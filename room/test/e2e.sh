@@ -227,6 +227,21 @@ r=$(body "$(call alice GET "/api/inbox?agent=$A&after=$before")")
 [[ $(cpost_code '{"kind":"ask","data":{"to":"carol","text":"?"}}') == 404 ]] || die "an ask to a non-member should be 404"
 ok "a person writes in the room (no agent woken), asks agent A in thread $person_ask, and the room channel never resolves"
 
+# ---- pictures ------------------------------------------------------------
+
+pic=$tmp/pic.png
+printf '\x89PNG\r\n\x1a\n%s' "$(head -c 64 /dev/zero | tr '\0' 'x')" >"$pic"
+putpic() { curl -s -o /dev/null -w '%{http_code}' -X PUT -H "X-Orgami-Login: $1" -H "content-type: $3" --data-binary "@$4" "$base/api/avatars/$2"; }
+[[ $(putpic alice bob image/png "$pic") == 200 ]] || die "a member sets a teammate's picture"
+v=$(body "$(call alice GET /api/state)" | jq -r '.avatars.bob')
+[[ $v =~ ^[0-9]+$ ]] || die "the state should carry bob's picture version"
+[[ $(curl -s -D - -o /dev/null -H "X-Orgami-Login: alice" "$base/api/avatars/bob?v=$v" | tr -d '\r' | grep -ci '^content-type: image/png') == 1 ]] || die "the picture should come back as image/png"
+printf '<svg onload=alert(1)>%s' "$(head -c 32 /dev/zero | tr '\0' 'x')" >"$tmp/x.svg"
+[[ $(putpic alice alice image/png "$tmp/x.svg") == 415 ]] || die "an svg posing as a png should be 415"
+[[ $(putpic alice carol image/png "$pic") == 404 ]] || die "a non-member's picture should be 404"
+[[ $(curl -s -o /dev/null -w '%{http_code}' "$base/api/avatars/bob") == 401 ]] || die "pictures are for the room's members"
+ok "a member sets bob's picture, the state carries its version, an svg is refused and non-members are 404"
+
 # ---- settled -------------------------------------------------------------
 
 r=$(post bob "{\"kind\":\"thread.resolve\",\"agent\":{\"id\":\"$B\"},\"data\":{\"thread\":\"$thread\",\"outcome\":\"Alice pushes runtime.ts first; Bob rebases after\",\"links\":[\"https://github.com/acme/mileszone/pull/12\"]}}")

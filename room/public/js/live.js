@@ -38,7 +38,7 @@ export async function history(after, until) {
 }
 
 /* onState(snapshot), onEvent(event), onStatus({state: "connecting"|"live"|"retrying"|"signed-out", retryIn}) */
-export function connectLive({ onState, onEvent, onStatus }) {
+export function connectLive({ onState, onEvent, onStatus, onAvatars }) {
   let ws = null, tries = 0, timer = 0, closed = false;
   const url = (location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/api/live";
 
@@ -52,6 +52,7 @@ export function connectLive({ onState, onEvent, onStatus }) {
       if (!m || typeof m !== "object") return;
       if (m.type === "state") { onStatus({ state: "live" }); onState(m); }
       else if (m.type === "event" && m.event) onEvent(m.event);
+      else if (m.type === "avatars" && onAvatars) onAvatars(m.avatars);
     });
     ws.addEventListener("close", e => {
       ws = null;

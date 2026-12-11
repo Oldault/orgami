@@ -13,6 +13,7 @@ import { compileHot, planCollisions, DEFAULT_HOT } from "./logic/collisions.js";
 import { selectInbox, inboxCursor, INBOX_KINDS } from "./logic/inbox.js";
 import { rateDecision, pivotOffset, RATE_LIMIT, RATE_WINDOW_MS } from "./logic/rate.js";
 import { parseMembers, memberLogin, newToken, hashToken, randomId } from "./logic/auth.js";
+import { sniffImage, AVATAR_MAX } from "./logic/avatars.js";
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS events (
@@ -51,6 +52,12 @@ CREATE INDEX IF NOT EXISTS thread_agents_agent ON thread_agents (agent);
 CREATE TABLE IF NOT EXISTS settled (
   pair_key TEXT PRIMARY KEY,
   paths TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS avatars (
+  login TEXT PRIMARY KEY,
+  type TEXT NOT NULL,
+  data BLOB NOT NULL,
+  v INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS tokens (
   id TEXT PRIMARY KEY,
@@ -132,6 +139,10 @@ export class Room extends DurableObject {
       if (!who.person) return fail(403, "tokens are managed by a signed-in person on the floor, not with a token");
       return m === "POST" ? this.createToken(request, who) : this.listTokens(who);
     }
+    const pic = /^\/api\/avatars\/([A-Za-z0-9-]{1,39})$/.exec(pathname);
+    if (pic && m === "GET") return this.avatar(pic[1], url);
+    if (pic && m === "PUT") return this.setAvatar(pic[1], request);
+    if (pic && m === "DELETE") return this.setAvatar(pic[1], null);
     const tok = /^\/api\/tokens\/([A-Za-z0-9]{1,32})$/.exec(pathname);
     if (tok && m === "DELETE") {
       if (!who.person) return fail(403, "tokens are managed by a signed-in person on the floor, not with a token");
@@ -441,7 +452,7 @@ export class Room extends DurableObject {
       "SELECT body FROM threads WHERE status = 'open' OR updated_ms > ? ORDER BY updated_ms DESC LIMIT ?",
       now - RECENT_MS, LIST_LIMIT,
     ).map((r) => threadView(JSON.parse(r.body)));
-    return { seq: this.head, room: this.env.ROOM_NAME || "room", org: this.env.ROOM_ORG || null, lanes, threads };
+    return { seq: this.head, room: this.env.ROOM_NAME || "room", org: this.env.ROOM_ORG || null, lanes, threads, avatars: this.avatarVersions() };
   }
 
   history(url) {
@@ -489,6 +500,58 @@ export class Room extends DurableObject {
 
   // Sends what was just written to every open floor, and releases every
   // long-poll that now has something to read.
+  // ---- pictures ----------------------------------------------------------
+
+  // login -> version, for the floor to build /api/avatars/<login>?v=<version>.
+  avatarVersions() {
+    return Object.fromEntries(this.rows("SELECT login, v FROM avatars").map((r) => [r.login, r.v]));
+  }
+
+  avatar(login, url) {
+    const row = this.rows("SELECT type, data, v FROM avatars WHERE lower(login) = lower(?)", login)[0];
+    if (!row) return fail(404, `${login} has no picture: the floor shows their initial`);
+    const pinned = url.searchParams.get("v") === String(row.v);
+    return new Response(row.data, {
+      headers: {
+        "content-type": row.type,
+        "x-content-type-options": "nosniff",
+        "cache-control": pinned ? "private, max-age=31536000, immutable" : "private, no-cache",
+      },
+    });
+  }
+
+  // Any member may set any member's picture: the room is the team's own, and
+  // a teammate is often the one who picks it. Null clears it.
+  async setAvatar(login, request) {
+    const member = this.members.length ? memberLogin(this.members, login) : login;
+    if (!member) return fail(404, `${login} is not a member of this room: pictures are for the logins in ROOM_MEMBERS`);
+    if (request) {
+      const declared = Number(request.headers.get("content-length") ?? 0);
+      if (declared > AVATAR_MAX) return fail(413, `the picture is ${declared} bytes; the room keeps ${AVATAR_MAX}: send a smaller one (256 px is plenty)`);
+      const bytes = new Uint8Array(await request.arrayBuffer());
+      if (bytes.length > AVATAR_MAX) return fail(413, `the picture is ${bytes.length} bytes; the room keeps ${AVATAR_MAX}: send a smaller one (256 px is plenty)`);
+      const type = sniffImage(bytes);
+      if (!type) return fail(415, "send the picture as PNG, JPEG or WebP bytes");
+      this.sql.exec(
+        `INSERT INTO avatars (login, type, data, v) VALUES (?, ?, ?, ?)
+         ON CONFLICT (login) DO UPDATE SET type = excluded.type, data = excluded.data, v = excluded.v`,
+        member, type, bytes, Date.now(),
+      );
+    } else {
+      this.sql.exec("DELETE FROM avatars WHERE lower(login) = lower(?)", member);
+    }
+    const avatars = this.avatarVersions();
+    const msg = JSON.stringify({ type: "avatars", avatars });
+    for (const ws of this.ctx.getWebSockets()) {
+      try {
+        ws.send(msg);
+      } catch {
+        // closing; webSocketClose tidies it
+      }
+    }
+    return json({ login: member, avatars });
+  }
+
   publish(events) {
     if (!events.length) return;
     const sockets = this.ctx.getWebSockets();
