@@ -155,7 +155,13 @@ _near_main() {
     if .version != 1 then error("not a reading") else . end
     | (first(.work[]? | select(.type == "pr" and .repo == $r and .branch == $b and $b != "") | .base | strings) // ""),
       ([.trunks[]? | select(.repo == $r) | .branch | strings] | join("\n"))' "$NOW_DIR/now.json" 2>/dev/null) ||
-    die "could not read $NOW_DIR/now.json — run: orgami now --refresh"
+    {
+      # A reading that cannot be parsed never ages out by itself, so without
+      # this a hook would stay silent until somebody ran a refresh by hand.
+      # The 60 s backoff in now_refresh_background bounds how often it starts.
+      now_refresh_background
+      die "could not read $NOW_DIR/now.json — run: orgami now --refresh"
+    }
   pr_base=$(head -1 <<<"$info")
   trunks=$( (jq -r '.trunks[]? | strings' <<<"$NOW_CFG"; tail -n +2 <<<"$info") | awk 'NF && !seen[$0]++')
 
