@@ -70,55 +70,15 @@ now_collect_prs() {
   return "$rc"
 }
 
-# _nc_search <work> <tag> <repo...> — one search over those repositories into
-# <work>/<tag>.{json,meta}. On failure, status 1 and the reason in <work>/<tag>.why.
-_nc_search() {
-  local work=$1 tag=$2 q="is:pr is:open sort:updated-desc" r why
-  shift 2
-  for r in "$@"; do q+=" repo:$ORG/$r"; done
-  echo "$q" >>"$work/queries"
-  # pull_page dies on a failed page; the subshell keeps that death here.
-  if (pull_search "$q" "$ROOT/lib/now.graphql" 25 "$work/$tag.meta") >"$work/$tag.json" 2>"$work/$tag.err" &&
-    json_test 'type == "array"' "$work/$tag.json" && json_test 'type == "object"' "$work/$tag.meta"; then
-    return 0
-  fi
-  why=$(grep -v '^[[:space:]]*$' "$work/$tag.err" | tail -1 || true)
-  why=${why#orgami: }
-  printf '%s\n' "${why:-GitHub search failed for '$q'}" >"$work/$tag.why"
-  rm -f "$work/$tag.json" "$work/$tag.meta"
-  return 1
-}
-
+# Five repositories to a search, unreadable ones set aside: pull_search_repos,
+# the same batching `pull` and `daily` use for a personal account.
 _nc_prs() {
-  local work=$1 out=$2 repos=$3 batch i=0 r tmp unread='[]'
-  local -a names
-  : >"$work/queries"
-  while IFS= read -r batch; do
-    i=$((i + 1))
-    mapfile -t names < <(jq -r '.[]' <<<"$batch")
-    _nc_search "$work" "b$i" "${names[@]}" && continue
-    # GitHub refuses the whole search when one named repository is gone or
-    # hidden from the token (deleted, renamed, SSO not authorized). That repo
-    # alone is set aside; any other failure is the source's.
-    if ! grep -q 'cannot be searched' "$work/b$i.why"; then
-      _nc_fail "prs: $(cat "$work/b$i.why")"
-      return 1
-    fi
-    if ((${#names[@]} == 1)); then
-      unread=$(jq -c --arg r "${names[0]}" '. + [$r]' <<<"$unread")
-      continue
-    fi
-    for r in "${names[@]}"; do
-      i=$((i + 1))
-      _nc_search "$work" "b$i" "$r" && continue
-      if grep -q 'cannot be searched' "$work/b$i.why"; then
-        unread=$(jq -c --arg r "$r" '. + [$r]' <<<"$unread")
-      else
-        _nc_fail "prs: $(cat "$work/b$i.why")"
-        return 1
-      fi
-    done
-  done < <(jq -c '[range(0; length; 5) as $i | .[$i:$i + 5]] | .[]' <<<"$repos")
+  local work=$1 out=$2 repos=$3 unread tmp
+  if ! pull_search_repos "$work" "is:pr is:open sort:updated-desc" "$repos" "$ROOT/lib/now.graphql" 25; then
+    _nc_fail "prs: $(cat "$work/why")"
+    return 1
+  fi
+  unread=$(cat "$work/unreadable")
 
   if ! compgen -G "$work/b*.json" >/dev/null; then
     _nc_fail "prs: GitHub cannot search any watched repository ($(jq -r 'join(", ")' <<<"$unread")) — check now.repos and: gh auth status"

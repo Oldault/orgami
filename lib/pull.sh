@@ -82,6 +82,66 @@ pull_search() {
   rm -f "$all"
 }
 
+# pull_search_repos <work> <query> <repos JSON array> [query file] [page size]
+# <query> once for every five repositories, each named with a repo: qualifier,
+# into <work>/b<n>.json (the pull requests, as pull_search prints them) and
+# <work>/b<n>.meta, every query sent appended to <work>/queries. Naming the
+# repositories reads nothing else the owner holds, and keeps one repository's
+# results from falling past the 1000-result cap behind another's.
+# GitHub refuses the whole search when one named repository is gone or hidden
+# from the token (deleted, renamed, SSO not authorized). That repo alone is set
+# aside, into <work>/unreadable as a JSON array; any other failure returns 1
+# with the reason in <work>/why.
+pull_search_repos() {
+  local work=$1 q=$2 repos=$3 qfile=${4-} size=${5-} batch i=0 r unread='[]'
+  local -a names
+  : >"$work/queries"
+  while IFS= read -r batch; do
+    i=$((i + 1))
+    mapfile -t names < <(jq -r '.[]' <<<"$batch")
+    _pull_search_batch "$work" "b$i" "$q" "$qfile" "$size" "${names[@]}" && continue
+    if ! grep -q 'cannot be searched' "$work/b$i.why"; then
+      cp "$work/b$i.why" "$work/why"
+      return 1
+    fi
+    if ((${#names[@]} == 1)); then
+      unread=$(jq -c --arg r "${names[0]}" '. + [$r]' <<<"$unread")
+      continue
+    fi
+    for r in "${names[@]}"; do
+      i=$((i + 1))
+      _pull_search_batch "$work" "b$i" "$q" "$qfile" "$size" "$r" && continue
+      if grep -q 'cannot be searched' "$work/b$i.why"; then
+        unread=$(jq -c --arg r "$r" '. + [$r]' <<<"$unread")
+      else
+        cp "$work/b$i.why" "$work/why"
+        return 1
+      fi
+    done
+  done < <(jq -c '[range(0; length; 5) as $i | .[$i:$i + 5]] | .[]' <<<"$repos")
+  printf '%s\n' "$unread" >"$work/unreadable"
+}
+
+# _pull_search_batch <work> <tag> <query> <query file> <page size> <repo...> —
+# one search over those repositories into <work>/<tag>.{json,meta}. On failure,
+# status 1 and the reason in <work>/<tag>.why.
+_pull_search_batch() {
+  local work=$1 tag=$2 q=$3 qfile=$4 size=$5 r why
+  shift 5
+  for r in "$@"; do q+=" repo:$ORG/$r"; done
+  echo "$q" >>"$work/queries"
+  # pull_page dies on a failed page; the subshell keeps that death here.
+  if (pull_search "$q" "$qfile" "$size" "$work/$tag.meta") >"$work/$tag.json" 2>"$work/$tag.err" &&
+    json_test 'type == "array"' "$work/$tag.json" && json_test 'type == "object"' "$work/$tag.meta"; then
+    return 0
+  fi
+  why=$(grep -v '^[[:space:]]*$' "$work/$tag.err" | tail -1 || true)
+  why=${why#orgami: }
+  printf '%s\n' "${why:-GitHub search failed for '$q'}" >"$work/$tag.why"
+  rm -f "$work/$tag.json" "$work/$tag.meta"
+  return 1
+}
+
 cmd_pull() {
   load_company
   need gh
