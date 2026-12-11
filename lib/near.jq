@@ -38,7 +38,8 @@ def _nr_searched($h; $sincep):
   | if length == 0 then "neither open PRs nor branches were read this time"
     else join(" and ")
          + (if $h.prs == null then "; open PRs not read this time"
-            elif $h.branches == null then "; branches not read this time" else "" end) end;
+            elif $h.branches == null then "; branches not read this time" else "" end) end
+    + (if ($h.files_unread // 0) > 0 then "; " + _now_unread_files($h.files_unread) else "" end);
 
 # 4000 → "4,000".
 def _nr_k: tostring | if length <= 3 then . else (.[:-3] | _nr_k) + "," + .[-3:] end;
@@ -231,6 +232,7 @@ def _nr_view:
               stale: ($agesec == null or $agesec > (($c.max_age_minutes // 10) * 60)),
               max_age_minutes: ($c.max_age_minutes // 10),
               idle_days: ($c.idle_days // 7),
+              files_unread: ([$items[] | select(.files_unread)] | length),
               sources: [if $github then "GitHub" else empty end,
                         if $r.sources.slack.ok == true then "Slack" else empty end]},
      yours: [$yours[] | _nr_out],
@@ -245,6 +247,8 @@ def _nr_view:
      unmatched_declarations: $unmatched,
      trunk: $trunk,
      limits: (["Unpushed work and neighbours in other repositories (callers of an API you change) are not searched."]
+              + (([$items[] | select(.files_unread)] | length) as $n
+                 | if $n > 0 then ["\(_now_unread_files($n)): the compare failed, so work on your paths there is not listed."] else [] end)
               + (if $base == null then ["No base trunk was found, so same-file work is listed whatever its base."] else [] end)
               + (if $r.sources.branches.truncated == true then ["The push history read was cut at its page cap; older pushes in the window are missing."] else [] end)
               + (($r.sources.branches.skipped // 0) as $s
@@ -423,7 +427,8 @@ def _nr_hook($alert):
   [(if $alert then empty
     else (if $v.header.prs == null then "open PRs not read this time" else _nr_plural($v.header.prs; "open PR"; "open PRs") end)
          + ", "
-         + (if $v.header.branches == null then "branches not read this time" else _nr_plural($v.header.branches; "branch"; "branches") end) end),
+         + (if $v.header.branches == null then "branches not read this time" else _nr_plural($v.header.branches; "branch"; "branches") end)
+         + (if $v.header.files_unread > 0 then ", files of \($v.header.files_unread) not read" else "" end) end),
    (if ($v.same_files | length) > 0 then "touching your files: " + _nr_cap([$v.same_files[] | touch]; 3; ", ") else empty end),
    (if ($mf | length) > 0 then "your other work on these files: " + _nr_cap([$mf[] | mytouch]; 3; ", ") else empty end),
    (if ($alert | not) and ($v.same_zone.work | length) > 0 then "same zone: \($v.same_zone.work | _nr_numbers)" else empty end),

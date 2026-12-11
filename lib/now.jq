@@ -47,6 +47,12 @@ def now_cfg($c):
 
 # --- time ----------------------------------------------------------------------
 
+# A branch whose compare failed has no file list: its files were not read,
+# which is not the same as touching none. Said wherever "nothing found" or a
+# count of work in flight could otherwise be taken for the whole picture.
+def _now_unread_files($n):
+  "\(if $n == 1 then "1 branch's" else "\($n) branches'" end) files not read this time";
+
 # An epoch, or GitHub's ISO time (with or without fractional seconds or an
 # offset), as epoch seconds. jq before 1.7 reads only the bare `...Z` form.
 def now_epoch_of:
@@ -304,6 +310,7 @@ def _now_item($cfg; $people; $workspaces; $now; $hot):
      files: (.files // []), cold_files: $cold,
      files_total: (.files_total // (.files // [] | length)),
      files_truncated: (.files_truncated == true),
+     files_unread: (.compare_error == true),
      declarations: (.declarations // []),
      quoted: .quoted}
     + $z;
@@ -390,6 +397,7 @@ def now_view($cfg; $people; $workspaces; $now; $me; $filters):
               stale: ($agesec != null and $agesec > (($cfg.max_age_minutes // 10) * 60)),
               max_age_minutes: ($cfg.max_age_minutes // 10),
               idle_days: ($cfg.idle_days // 7),
+              files_unread: ([$items[] | select(.files_unread)] | length),
               window: {since: $r.window.since, since_text: ($r.window.since | now_fmt_time), hours: $r.window.hours},
               sources: [if $github then "GitHub" else empty end,
                         if $r.sources.slack.ok == true then "Slack" else empty end],
@@ -408,6 +416,8 @@ def now_view($cfg; $people; $workspaces; $now; $me; $filters):
      unmatched_declarations: ($r.unmatched_declarations // []),
      errors: ($r.errors // []),
      limits: (["Work that was never pushed is not visible."]
+              + (([$items[] | select(.files_unread)] | length) as $n
+                 | if $n > 0 then ["\(_now_unread_files($n)): the compare failed, so work on those files is not listed."] else [] end)
               + (if $r.sources.prs.truncated == true then ["The open-PR search matched more than GitHub returns; some open PRs are missing."] else [] end)
               + (if $r.sources.branches.truncated == true then ["The push history read was cut at its page cap; older pushes in the window are missing."] else [] end)
               + (($r.sources.branches.skipped // 0) as $s
@@ -469,7 +479,8 @@ def _now_item_notes($group_ids):
   | join("  ");
 
 def _now_files_text:
-  if .files_truncated then "first \(.files | length) of \(.files_total) files"
+  if .files_unread then "files not read"
+  elif .files_truncated then "first \(.files | length) of \(.files_total) files"
   else _now_plural(.files_total; "file"; "files") end;
 
 def _now_columns:
@@ -525,7 +536,8 @@ def now_render_text:
          | if length == 0 then "nothing found: neither open PRs nor branches were read this time"
            else "nothing found in " + join(" and ")
                 + (if $nprs == null then "; open PRs not read this time"
-                   elif $nbr == null then "; branches not read this time" else "" end) end)
+                   elif $nbr == null then "; branches not read this time" else "" end) end
+           + (if $v.header.files_unread > 0 then "; " + _now_unread_files($v.header.files_unread) else "" end))
         + ([if $v.header.filters.zone != null then "zone \($v.header.filters.zone)" else empty end,
             if $v.header.filters.mine then "mine" else empty end]
            | if length > 0 then " (filtered: \(join(", ")))" else "" end)

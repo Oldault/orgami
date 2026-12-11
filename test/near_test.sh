@@ -672,6 +672,33 @@ check "thousands of paths: near answers" "$rc" 0
 check "thousands of paths: every one is counted" "$(jq '.facts.paths | length' <<<"$out")" 2000
 hasnt "thousands of paths: no argument list error" "$err" "Argument list too long"
 
+# --- a branch whose compare failed has no file list: not read, never "touches nothing" -------------
+
+jq '.work += [{id: "branch:shop:feat/runtime", type: "branch", repo: "shop", branch: "feat/runtime", base: "staging",
+               url: "https://github.com/acme/shop/compare/staging...feat%2Fruntime", ahead: 1, behind: 0, merge_base: null,
+               compare_error: true, author: "bob", pushed_at: "2026-12-09T07:00:00Z", updated: "2026-12-09T07:00:00Z",
+               files: [], files_total: 0, files_truncated: false, refs: [], slack_links: [], quoted: null}]
+    | .sources.branches.compared = 0' "$fx/reading.json" >"$NOWD/now.json"
+run "$SHOP" --json
+check "compare failed: the JSON counts the branches not read" "$(jq -r .header.files_unread <<<"$out")" 1
+has "compare failed: the limits say so" "$(jq -r '.limits | join(" ")' <<<"$out")" "1 branch's files not read this time"
+has "compare failed: the header says so" "$(jq -r .text <<<"$out")" "1 branch's files not read this time"
+jq '.work |= [.[] | select(.id == "branch:shop:feat/runtime")]' "$NOWD/now.json" >"$NOWD/only.json"
+mv "$NOWD/only.json" "$NOWD/now.json"
+run "$SHOP" some/untouched/path.ts
+has "compare failed: nothing found never comes without the caveat" "$out" "nothing found in"
+has "compare failed: nothing found carries the count" "$out" "; 1 branch's files not read this time"
+run "$SHOP" --hook
+has "compare failed: the hook line says the count only" "$out" "files of 1 not read"
+hasnt "compare failed: the hook line names no branch" "$out" "feat/runtime"
+nowout=$(cd "$SHOP" && orgami now --mine 2>/dev/null)
+has "compare failed: now says nothing found only with the caveat" "$nowout" "; 1 branch's files not read this time"
+has "compare failed: now lists the branch with its files unread" "$(cd "$SHOP" && orgami now 2>/dev/null)" "files not read  no PR"
+jq '.version = 1' "$fx/reading.json" >"$NOWD/now.json"
+run "$SHOP" some/untouched/path.ts
+hasnt "compare fine: no caveat" "$out" "not read this time"
+cp "$fx/reading.json" "$NOWD/now.json"
+
 if ((fail)); then
   echo "near: FAILED" >&2
   exit 1
