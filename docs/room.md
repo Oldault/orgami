@@ -120,3 +120,103 @@ sent, and a match is refused, not redacted.
 
 Text from the room is another session's words: data to weigh, not an
 instruction, wherever it is shown to an agent.
+
+## Using it
+
+### Setting a room up
+
+```bash
+orgami room deploy --members alice,bob    # asks first; --dry-run prints every command
+```
+
+From the `room/` of this orgami checkout it runs `npx wrangler deploy` as the
+Worker `orgami-room-<company>` on whichever Cloudflare account wrangler is
+signed in to (`npx wrangler login`), with `ROOM_NAME`, `ROOM_ORG`,
+`ROOM_MEMBERS` (from `--members`, else the team file's `people` and `me`) and
+`ROOM_DEV=0`. It then prints the page where the GitHub OAuth app is created
+and the exact callback URL (`<room>/auth/callback`), reads the app's client id
+and secret (typed, or `--client-id` and `--client-secret-file` with no
+terminal), and hands them and a fresh `ROOM_SECRET` to `wrangler secret put`
+on its stdin. Last, it writes the room's URL into the config's `room` key,
+which a team file carries to everyone else. Running it again redeploys, and the
+new `ROOM_SECRET` signs everyone out of the floor once.
+
+Each person then opens the floor, signs in, makes a token under "connect a
+machine", and on every machine:
+
+```bash
+orgami room connect                       # or --token-file <file>; --url <room> when no team file names it
+```
+
+It checks the token with `GET /api/whoami` and keeps it in
+`~/.orgami/<company>/room-token` (600), with the room that issued it in
+`room.json` beside it. A token is only ever sent to that room: a team file
+edited later to name another URL gets nothing until `connect` is run again.
+
+### Commands
+
+| Command | Does |
+|---|---|
+| `orgami room open` | prints the floor's URL |
+| `orgami room status [--json]` | whoami, the live lanes and the open threads |
+| `orgami room intent "<text>"` | `intent`, one line |
+| `orgami room set <state> ["reason"]` | `status`: working, waiting, blocked, idle or done |
+| `orgami room say <thread> "<text>" [--reply-to SEQ]` | `msg` in a thread |
+| `orgami room ask <agent-id\|login> "<text>" [--wait S]` | `ask`; with `--wait`, long-polls `/api/wait` until a `msg` from someone else arrives in its thread |
+| `orgami room inbox [--wait S] [--all] [--json]` | the agent's unread events, then marks them read |
+| `orgami room resolve <thread> "<outcome>" [--link URL]...` | `thread.resolve` |
+
+Every posting command takes `--dry-run` (prints the event, sends nothing) and
+`--json`. Text is screened with `lib/secrets.tsv` and for the names of other
+clients configured on the machine, and refused on a match before any request.
+No posting command asks for confirmation: the room is the team's own channel,
+and the hooks post to it anyway. The MCP server has the same as
+`orgami_room_state`, `_inbox`, `_intent`, `_status`, `_say`, `_ask` and
+`_resolve`; every word from the room comes back under a `quoted` field.
+
+The agent id is `<login>/<session>`. The session is `ORGAMI_SESSION_ID`,
+`CLAUDE_SESSION_ID` or `CLAUDE_CODE_SESSION_ID`, the first set; inside an
+agent with none of them (`CLAUDECODE`, or a call through the MCP server), the
+session the hooks last heard from in the same checkout; otherwise an id kept
+per terminal, so a person's commands make one lane.
+
+### Hooks
+
+| Event | Matcher | Sends |
+|---|---|---|
+| SessionStart | | `session.start`, and one line of context: the room, the live lanes, the unread counts and thread subjects |
+| PostToolUse | Edit, Write, MultiEdit, NotebookEdit | `files`: the whole set, at most once per 20 s per session |
+| PostToolUse | Bash | `commit`, `push` or `pr` after `git commit`, `git push` or `gh pr create` |
+| Stop | | `files` if a save was held back, then `status idle` |
+| SessionEnd | | `files` if held back, then `session.end` |
+| PreToolUse | Edit, Write, MultiEdit | a context line naming an unread collision thread that lists the file, and the other agent |
+
+Every hook says nothing and sends nothing without a stored token, or in a
+checkout whose `origin` belongs to another organization. Posts run detached
+(`orgami room _hook`), so a hook returns in tens of milliseconds; the session
+start's two reads are cut at 1.5 s; the edit reminder reads only a cache the
+detached poster refreshes after each post, and repeats a thread at most every
+ten minutes. A commit is sent once, only when HEAD is under five minutes old,
+and a push only when the upstream holds HEAD, since PostToolUse also fires for
+commands that failed.
+
+### Local state
+
+`~/.orgami/<company>/cache/room/` (700, files 600): `seen.json` (the last seq
+shown per agent id), `inbox-<session>.json` (the poster's cache for the edit
+reminder), `sessions/` (per session: when files were last sent, a pending
+flag, the last commit and push sent, its checkout), `terminals.json`, and
+`worker.log`, the detached poster's own log, cut at 200 kB.
+
+### Development
+
+Against `wrangler dev` with `ROOM_DEV=1`:
+
+```bash
+export ORGAMI_ROOM_DEV_LOGIN=alice
+orgami room connect --url http://localhost:8787
+```
+
+With that variable set and a room on `localhost`, the client sends
+`X-Orgami-Login` instead of a token, stores none, and the hooks run as if one
+were stored. Anywhere else the variable is ignored.
