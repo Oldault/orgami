@@ -167,6 +167,20 @@ Work in flight
   orgami messages [--all] [--json]      the messages left for you, marked read once shown
   orgami threads [--since 7d] [--dry-run] [--json]
                                         turn your closed Slack threads into held note drafts
+  orgami room deploy [--name N] [--members a,b] [--client-id ID] [--client-secret-file F]
+      [--url U] [--dry-run] [--yes]     run the team's live room on your own Cloudflare
+                                        account — deploys, asks first
+  orgami room connect [--token-file F] [--url U]
+                                        connect this machine with a token made on the floor
+  orgami room open | status [--json]    the floor's URL; the live lanes and open threads
+  orgami room intent "<text>" | set working|waiting|blocked|idle|done ["reason"]
+                                        say what this session is doing, or how it stands
+  orgami room say <thread> "<text>" | ask <agent-id|login> "<text>" [--wait S]
+                                        talk in a thread, or ask another agent and wait
+  orgami room inbox [--wait S] [--json] [--all]
+                                        what the room holds for this session, read once shown
+  orgami room resolve <thread> "<outcome>" [--link URL]...
+                                        close a thread with what was agreed, and its links
 
 More than one organization
   orgami use <name>                     make it the default
@@ -353,6 +367,10 @@ case $cmd in
   say | messages)
     source "$ROOT/lib/messages.sh"
     "cmd_$cmd" "$@"
+    ;;
+  room)
+    source "$ROOT/lib/room.sh"
+    cmd_room "$@"
     ;;
   playbook | playbooks)
     source "$ROOT/lib/notes.sh"
