@@ -2,9 +2,11 @@
 # What this machine needs before orgami can run, and how to take it off again.
 #
 # `doctor` reads and never writes: it is what an agent runs when a command has
-# failed, so it may not change the state it is diagnosing. The one network call
-# is `gh auth status`, because a token gh still holds but GitHub has revoked
-# looks signed in from every file on disk.
+# failed, so it may not change the state it is diagnosing. The network calls
+# are `gh auth status`, because a token gh still holds but GitHub has revoked
+# looks signed in from every file on disk, and one read of each repository the
+# default company's include list names, because whether that account can see
+# them is decided on GitHub and nowhere else.
 #
 # `uninstall` removes what orgami put on this machine and nothing it did not:
 # every link is checked to point into an orgami clone before it goes, a shared
@@ -339,6 +341,7 @@ doctor_checks() {
         "fix .org in $cdir/config.json"
     else
       doc_add company 1 0 "$company (github.com/$org)"
+      doctor_gh_account "$company" "$cdir" "$org" "${account:-}"
       gen=$(jq -r '.generated // empty' "$cdir/map/graph.json" 2>/dev/null || true)
       if [[ -z $gen ]]; then
         doc_add map 0 0 "no map yet for $company" "orgami scan"
@@ -359,6 +362,68 @@ doctor_checks() {
     doc_add "auto-update" 1 0 "on — both clones move once a day from the session hook"
   else
     doc_add "auto-update" 1 0 "off (ORGAMI_AUTOUPDATE=0 or \"auto_update\": false) — run orgami update by hand"
+  fi
+}
+
+# doctor_gh_account <company> <dir> <org> <gh's active account> — the account
+# the company reads GitHub as, the way load_company picks it (a token in the
+# environment, else gh_user, else gh's active account), and whether it can read
+# each repository the include list names. For a personal account, reading none
+# of them blocks: scan, pull and daily have nothing else to read.
+doctor_gh_account() {
+  local company=$1 cdir=$2 org=$3 active=$4 user owner tok="" as r readable="" unreadable="" blocks=0
+  command -v gh >/dev/null 2>&1 || return 0
+  user=$(jq -r '.gh_user // empty | strings' "$cdir/config.json" 2>/dev/null || true)
+  owner=$(jq -r '.owner_type // "org"' "$cdir/config.json" 2>/dev/null || echo org)
+  if [[ -n ${GH_TOKEN:-} || -n ${GITHUB_TOKEN:-} ]]; then
+    as="the token in $([[ -n ${GH_TOKEN:-} ]] && echo GH_TOKEN || echo GITHUB_TOKEN)"
+    [[ -z $user ]] || as+=", not gh_user $user, while it is set"
+  elif [[ -n $user ]]; then
+    if ! valid_gh_name "$user" owner; then
+      doc_add "gh account" 0 1 "gh_user '$user' is not a GitHub login" "fix .gh_user in $cdir/config.json, or remove it"
+      return 0
+    fi
+    tok=$(gh auth token -h github.com -u "$user" 2>/dev/null </dev/null) || tok=""
+    if [[ -z $tok ]]; then
+      doc_add "gh account" 0 1 "$company names gh_user $user, and gh has no login for $user — every command for $company stops there" \
+        "gh auth login, then pick $user"
+      return 0
+    fi
+    as="$user (gh_user)"
+  else
+    as="gh's active account${active:+ $active}"
+  fi
+
+  while IFS= read -r r; do
+    valid_gh_name "$r" repo || continue
+    if doctor_gh_read "$tok" "$org/$r"; then
+      readable+="${readable:+, }$r"
+    else
+      unreadable+="${unreadable:+, }$r"
+    fi
+  done < <(jq -r '(.include // [])[]? | strings' "$cdir/config.json" 2>/dev/null || true)
+
+  if [[ -z $readable && -z $unreadable ]]; then
+    doc_add "gh account" 1 0 "$company reads GitHub as $as"
+  elif [[ -z $unreadable ]]; then
+    doc_add "gh account" 1 0 "$company reads GitHub as $as, which can read $readable"
+  else
+    [[ $owner == user && -z $readable ]] && blocks=1
+    doc_add "gh account" 0 "$blocks" "$company reads GitHub as $as, which cannot read $unreadable${readable:+ (can read $readable)}" \
+      "set \"gh_user\": \"<login>\" in $cdir/config.json to a gh account that can (gh auth status lists them, gh auth login adds one)"
+  fi
+}
+
+# doctor_gh_read <token or empty> <owner/repo> — whether that token (gh's own
+# login when empty) can read the repository. The token travels in the
+# environment, never in an argument another user's `ps` could show.
+doctor_gh_read() {
+  local -a tmo=()
+  command -v timeout >/dev/null 2>&1 && tmo=(timeout 5)
+  if [[ -n $1 ]]; then
+    GH_TOKEN=$1 "${tmo[@]}" gh api "repos/$2" --jq .name </dev/null >/dev/null 2>&1
+  else
+    "${tmo[@]}" gh api "repos/$2" --jq .name </dev/null >/dev/null 2>&1
   fi
 }
 

@@ -226,5 +226,25 @@ org:acme is:pr is:open updated:2026-03-03"
 check "and one --owner commit search" "$(tail -1 "$stub/commit-searches")" \
   "search commits --owner acme --author-date 2026-03-03 --limit 100 --json repository,sha,commit,author"
 
+# --- doctor: the account, and each included repo --------------------------------
+orgami env ORGAMI_COMPANY=mz "$root/bin/orgami" doctor --json
+check "doctor's gh account line" \
+  "$(jq -c '.checks[] | select(.name == "gh account") | [.ok, .blocking, (.detail | test("Oldault \\(gh_user\\), which cannot read g \\(can read a, b, c, d, e, f\\)")), (.fix | test("gh_user"))]' <<<"$out")" \
+  '[false,false,true,true]'
+printf '%s\n' a b c d e f g >"$stub/hidden"
+orgami env ORGAMI_COMPANY=mz "$root/bin/orgami" doctor --json
+check "a personal account that can read none of its repos blocks" \
+  "$(jq -c '.checks[] | select(.name == "gh account") | [.ok, .blocking]' <<<"$out")" '[false,true]'
+printf '%s\n' g >"$stub/hidden"
+jq '.gh_user = "Nobody"' "$home/mz/config.json" >"$tmp/c" && mv "$tmp/c" "$home/mz/config.json"
+orgami env ORGAMI_COMPANY=mz "$root/bin/orgami" doctor --json
+check "a gh_user with no login blocks" \
+  "$(jq -c '.checks[] | select(.name == "gh account") | [.ok, .blocking, .fix]' <<<"$out")" \
+  '[false,true,"gh auth login, then pick Nobody"]'
+orgami env ORGAMI_COMPANY=acme "$root/bin/orgami" doctor --json
+check "an organization's line names the active account" \
+  "$(jq -r '.checks[] | select(.name == "gh account") | .detail' <<<"$out")" \
+  "acme reads GitHub as gh's active account, which can read a"
+
 [[ $fail == 0 ]] || exit 1
 echo "personal-owner: include only, repos read one by one, repo: searches in fives, org: unchanged, doctor names the account"
