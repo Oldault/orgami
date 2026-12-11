@@ -2,7 +2,7 @@
 
 > orgami is a bash CLI that maps every repository in a GitHub organization — what each one is, how to run and test it, what it talks to, where it deploys — writes daily and weekly digests of merged work, keeps a shared team note memory in a git repo, and hands all of it to a coding agent at session start. Every edge in the map carries the file:line, URL or pull request it came from. A missing edge means "not found in committed configuration", never "not connected".
 
-Runs on Linux, macOS (bash 4.4 or newer, from Homebrew) and WSL. Needs git, gh and jq 1.6 or newer; fzf and gum for the interactive parts; python3 only for `orgami mcp` and `orgami depth`; the claude CLI only for the parts a model writes (recaps, daily digest, session notes, playbooks). It maps organizations only, not personal accounts. State lives in `~/.orgami/<company>/` (or `$ORGAMI_HOME`).
+Runs on Linux, macOS (bash 4.4 or newer, from Homebrew) and WSL. Needs git, gh and jq 1.6 or newer; fzf and gum for the interactive parts; python3 only for `orgami mcp` and `orgami depth`; the claude CLI only for the parts a model writes (recaps, daily digest, session notes, playbooks). It maps organizations; a personal account only through the repos named with `--include`. State lives in `~/.orgami/<company>/` (or `$ORGAMI_HOME`).
 
 Install: `curl -fsSL https://raw.githubusercontent.com/Oldault/orgami/main/bootstrap.sh | bash`, then `gh auth login`. With Claude Code: `/plugin marketplace add Oldault/orgami` and `/plugin install orgami@orgami`; the plugin brings the skill, session hooks and the `orgami_*` MCP tools.
 

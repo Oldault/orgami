@@ -55,7 +55,10 @@ also records the checkout it runs in, so a refresh can extend the commit log
 with no setup.
 
 A team that does not run `scan` can use `orgami init <name> --org <org>
---include <repo> --no-docs` first, which maps only the repos named.
+--include <repo> --no-docs` first, which maps only the repos named. The same
+command takes a personal account as `--org`, which is mapped no other way, and
+`--gh-user <login>` when the active `gh` account cannot see the repos: every
+`now`, `near` and background refresh for that company then reads GitHub as it.
 
 ### The team file
 

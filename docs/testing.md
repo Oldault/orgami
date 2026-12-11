@@ -49,16 +49,17 @@ orgami doctor
 ```
 
 One screen: each tool, the `gh` sign-in and its scopes, the git protocol, the
-timer's `PATH`, the Claude Code plugin and its hooks, the configured company,
-auto-update. Each failing line carries the command that fixes it. It exits 1
-only when something blocks, writes nothing, and its only network call is
-`gh auth status`. Paste its output into any bug report.
+timer's `PATH`, the Claude Code plugin and its hooks, the configured company and
+the `gh` account it reads as, auto-update. Each failing line carries the command
+that fixes it. It exits 1 only when something blocks, writes nothing, and its
+network calls are `gh auth status` and one read of each repo the company's
+include list names. Paste its output into any bug report.
 
 ## Fifteen minutes
 
-Use an organization you are a member of. orgami maps organizations only — a
-personal account is refused with `orgami maps GitHub organizations — <login> is
-a personal account`.
+Use an organization you are a member of. A personal account is mapped only
+through `--include <repo,...>` — without it, init says `orgami maps GitHub
+organizations — <login> is a personal account` and names the flag.
 
 ```bash
 orgami init                       # the wizard; answer "nowhere" to where reports go

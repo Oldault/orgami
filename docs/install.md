@@ -216,8 +216,23 @@ orgami init <name> --org <github-org> --no-docs   # the same, with no questions
 orgami join     # or pick up one a colleague already mapped, no scan needed
 ```
 
-It maps a GitHub organization, not a personal account. To try it on a public
-one: `orgami init demo --org honojs --no-docs && orgami scan && orgami brief hono`.
+It maps a GitHub organization. A personal account is mapped only through the
+repos named for it, since its repos are one person's:
+`orgami init <name> --org <login> --include <repo,...> --no-docs`. To try it on a
+public organization: `orgami init demo --org honojs --no-docs && orgami scan && orgami brief hono`.
+
+When `gh` holds more than one account and the active one cannot see the repos,
+`--gh-user <login>` makes every command for that company read GitHub as the one
+that can (`gh auth status` lists them). It is stored as `gh_user`; on a company
+that already exists:
+
+```bash
+c=~/.orgami/<company>/config.json   # $ORGAMI_HOME/<company> when it is set
+jq '.gh_user = "<login>"' "$c" >"$c.tmp" && mv "$c.tmp" "$c"
+```
+
+A `GH_TOKEN` or `GITHUB_TOKEN` already in the environment wins over it.
+`orgami doctor` names the account and checks each included repo.
 
 ## 7. Optional, once per organization
 

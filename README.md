@@ -13,8 +13,9 @@ to run it, what it talks to, where it deploys — digests what the team shipped
 today and this week, keeps the things you only learn once, and hands all of it to
 your coding agent at session start.
 
-It maps GitHub organizations, not personal accounts, and reads them through a
-signed-in `gh`.
+It maps GitHub organizations, and reads them through a signed-in `gh`. A
+personal account is mapped only through the repos you name for it, since its
+repos are one person's, not a team's.
 
 ![orgami: the context an agent is handed, one node and its evidence, the map in
 the terminal, and the week's numbers](docs/demo.gif)
@@ -72,6 +73,7 @@ Then, once, on one machine:
 gh auth login
 orgami init                                         # map your organization, step by step
 orgami init <name> --org <github-org> --no-docs     # the same with no questions, for a script or an agent
+orgami init <name> --org <login> --include <repo,...> --no-docs   # a personal account: only these repos
 ```
 
 To see it on a public organization first, in about two minutes:
@@ -86,8 +88,9 @@ hand, or pinning a team to a release instead of following `main`, is in
 **[docs/install.md](docs/install.md)**.
 
 When something does not work, `orgami doctor` checks every tool, the `gh`
-sign-in, the timer's `PATH`, the Claude Code plugin and the configured company,
-and prints the fix beside each failure. `--json` is the same for an agent.
+sign-in, the timer's `PATH`, the Claude Code plugin, the configured company and
+the `gh` account it reads GitHub as, and prints the fix beside each failure.
+`--json` is the same for an agent.
 
 ### Requirements
 
@@ -117,6 +120,26 @@ URL you type, or nowhere at all. It then builds the thing: this week's recap, a
 scan of every repo, the architecture doc, and a first publish if you gave it a
 docs repo. Ctrl-C stops the build and keeps the config. The last questions are
 whether to run it weekly and whether to send a digest each morning.
+
+The wizard maps an organization. A personal account goes through flags, and
+only with `--include`: `orgami init <name> --org <login> --include <repo,...>`.
+orgami then reads each named repo on its own and searches them with `repo:`,
+never `org:` or the account's whole list, so its other repos stay out of the map.
+
+When the `gh` account that is active cannot see the repos — a work login on a
+machine that also holds the account that can — `--gh-user <login>` names the
+one to read GitHub as. Every command for that company, the hooks, the MCP server
+and background refreshes then run with that account's token, read from `gh`'s
+own keyring (`gh auth token -u`, no network). A `GH_TOKEN` or `GITHUB_TOKEN` you
+set yourself still wins. To set it on a company that already exists:
+
+```bash
+c=~/.orgami/<company>/config.json   # $ORGAMI_HOME/<company> when it is set
+jq '.gh_user = "<login>"' "$c" >"$c.tmp" && mv "$c.tmp" "$c"
+```
+
+`orgami doctor` says which account the default company reads as, and whether it
+can read each repo the include list names.
 
 Bare `orgami` opens a menu: browse the map, read the last recap, write this
 week's, rebuild, publish. Every step is also a command, which is what the timer
@@ -547,7 +570,9 @@ orgami assumes one. If you carry a second — a consultancy, a side project, an
 acquired org — `orgami init` again gives it its own directory under
 `~/.orgami`, `orgami use <name>` switches the default, and
 `ORGAMI_COMPANY=<name>` runs a single command against the other. Notes are
-screened against every org configured on the machine, so nothing crosses.
+screened against every org configured on the machine, so nothing crosses. Each
+one can read GitHub as its own `gh` account (`gh_user`, set by `--gh-user`), and
+a command for one never carries another's token into the processes it starts.
 
 ## What the plugin runs
 
@@ -598,6 +623,8 @@ pushes a workflow, `orgami init` creates the docs repo if you choose that, and
 `orgami weekly` — what `orgami schedule` puts on the timer — ends with a publish.
 `orgami dns`, with no `--domain` and no `domains` list in the config, reads the
 org's GitHub profile once (`gh api orgs/<org>`, a GET) to learn its website.
+`orgami doctor` reads each repo the default company's include list names
+(`gh api repos/<owner>/<repo>`, a GET) to say whether its account can.
 The session hook's `orgami autosync` only pulls teammates' notes unless
 `"notes_autosync": true` is set, which makes it publish yours too.
 

@@ -53,8 +53,8 @@ that message and rerun with the flag; do not try to answer a prompt.
 **When anything fails** — a command not found, a die about gh, an empty map, a
 hook that injected nothing — run `orgami doctor --json` before guessing. It
 lists every check (`name`, `ok`, `blocking`, `detail`, `fix`), exits 1 when
-something blocks, reads nothing but local files and `gh auth status`, and
-writes nothing. Report the `fix` of each failing check to the user; most of
+something blocks, reads nothing but local files, `gh auth status` and the
+repos an include list names, and writes nothing. Report the `fix` of each failing check to the user; most of
 them install something or sign in, which is theirs to run.
 
 Read-only and safe to run whenever it helps: `context`, `card`, `query`,

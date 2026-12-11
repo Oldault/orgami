@@ -102,8 +102,8 @@ on stdin does not count as confirmation.
 
 When something does not work, `orgami doctor --json` is the first thing to run.
 It prints `{version, root, ok, checks: [{name, ok, blocking, detail, fix}]}`,
-exits 1 only when a check blocks, writes nothing, and its only network call is
-`gh auth status`.
+exits 1 only when a check blocks, writes nothing, and its network calls are
+`gh auth status` and one read of each repo the company's include list names.
 
 These write where other people see it, so an agent should run them only when
 the user asks in the same turn: `publish`, `sync` (all but `sync --pull`),
