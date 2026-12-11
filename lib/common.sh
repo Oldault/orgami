@@ -265,7 +265,43 @@ current_company() {
     die "no default company — run: orgami use <company>"
 }
 
-# Sets COMPANY, DIR, ORG for the rest of a subcommand.
+# gh_user_token <login> — export GH_TOKEN as the gh account <login>, so every
+# gh call from here on, and every process started from here, reads GitHub as
+# that account. One machine often holds two: a work login that cannot see a
+# client's repositories and the one that can, and gh only ever uses its active
+# one. `gh auth token -u` reads gh's own keyring and makes no network call, so
+# the hooks can afford it.
+#
+# A token already in GH_TOKEN or GITHUB_TOKEN was put there by the person, and
+# wins, as it does for gh itself. The exception is one orgami exported for a
+# company's gh_user (ORGAMI_GH_USER says whose): a process started by a command
+# for another company must not read GitHub as that company's account.
+gh_user_token() {
+  local user=$1 tok err
+  if [[ -n ${ORGAMI_GH_USER-} ]]; then
+    [[ $ORGAMI_GH_USER == "$user" && -n ${GH_TOKEN-} ]] && return 0
+    unset GH_TOKEN ORGAMI_GH_USER
+  fi
+  [[ -n $user ]] || return 0
+  [[ -z ${GH_TOKEN-} && -z ${GITHUB_TOKEN-} ]] || return 0
+  # Without gh nothing reaches GitHub anyway, and the commands that need it say
+  # so themselves; a local read such as `orgami brief` still works.
+  command -v gh >/dev/null 2>&1 || return 0
+  err=$(mktemp)
+  if ! tok=$(gh auth token -h github.com -u "$user" 2>"$err" </dev/null) || [[ -z $tok || $tok == *[[:space:]]* ]]; then
+    if grep -q 'unknown shorthand flag\|unknown flag' "$err"; then
+      rm -f "$err"
+      die "gh is too old to pick an account (gh auth token -u needs gh 2.40 or newer) — upgrade gh, or export GH_TOKEN for $user yourself"
+    fi
+    rm -f "$err"
+    die "gh has no login for $user — run: gh auth login, then pick $user"
+  fi
+  rm -f "$err"
+  export GH_TOKEN=$tok ORGAMI_GH_USER=$user
+}
+
+# Sets COMPANY, DIR, ORG for the rest of a subcommand, and GH_TOKEN when the
+# company names its gh account.
 # shellcheck disable=SC2034  # ORG is read by the other libs sourced alongside this one
 load_company() {
   COMPANY=$(current_company)
@@ -276,6 +312,11 @@ load_company() {
   # config edited by hand or by somebody else's commit is checked once, here.
   valid_gh_name "$ORG" owner ||
     die "'$COMPANY' has org '$ORG' in $DIR/config.json, which is not a GitHub organization name — fix it, or run: orgami init $COMPANY --org <github-org>"
+  local gh_user
+  gh_user=$(cfg gh_user)
+  [[ -z $gh_user ]] || valid_gh_name "$gh_user" owner ||
+    die "'$COMPANY' has gh_user '$gh_user' in $DIR/config.json, which is not a GitHub login — fix it, or remove it to use gh's active account"
+  gh_user_token "$gh_user"
   mkdir -p "$DIR"/{cache/prs,cache/repos,cache/src,reports,map}
 }
 

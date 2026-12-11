@@ -104,6 +104,7 @@ cases=(
   "init.sh cmd_init fresh --docs-repo"
   "init.sh cmd_init fresh --docs-path"
   "init.sh cmd_init fresh --daily-at"
+  "init.sh cmd_init fresh --gh-user"
   "live.sh cmd_live --provider"
   "live.sh cmd_live -p"
   "notes.sh cmd_note --repo"

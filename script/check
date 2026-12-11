@@ -591,6 +591,14 @@ init_headless() {
   echo "init: flags without a prompt, bare dies naming them, each gh failure told apart"
 }
 
+# A company's gh_user is the account every command reads GitHub as: init's
+# probes, every later command and what it starts, unless a token is already in
+# the environment, and never another company's. Stub gh, no network.
+gh_user() {
+  ./test/gh_user_test.sh </dev/null >/dev/null
+  echo "gh-user: init probes as it, every command exports it, a set GH_TOKEN wins, never inherited across companies"
+}
+
 # A scan's failures have to say which failure they are: a bad token, a
 # missing repo, a broken clone. Exclude patterns are regexes, --jobs and
 # --depth are checked, and one scan per company runs at a time. Stub gh.
@@ -840,6 +848,7 @@ CHECKS=(
   --schedule-path:schedule_path
   --report:report_hardening
   --init:init_headless
+  --gh-user:gh_user
   --scan-ops:scan_ops
   --fzf:fzf_compat
   --page-hostile:page_hostile

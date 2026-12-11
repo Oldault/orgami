@@ -3,7 +3,13 @@
 
 INIT_USAGE='orgami init <company> --org <github-org> [--docs-repo <url> | --no-docs]
               [--docs-path <dir>] [--exclude <regex,...>] [--include <repo,...>]
-              [--model <model>] [--daily] [--daily-at HH:MM]'
+              [--gh-user <login>] [--model <model>] [--daily] [--daily-at HH:MM]'
+
+# What --help adds under the synopsis: the flags whose meaning the synopsis
+# cannot carry.
+INIT_NOTES='
+  --gh-user    read GitHub as this gh account (gh auth status lists them) — for
+               when the active one cannot see the repos; GH_TOKEN, when set, wins'
 
 # init_check_org <org> — can the current gh token read this organization? Each
 # way it cannot gets its own next step, because "check gh auth status" is no help
@@ -50,16 +56,16 @@ exclude_bad() {
 }
 
 cmd_init() {
-  local company="" org="" docs_repo="" docs_path="orgami" exclude="" include="" model=""
+  local company="" org="" docs_repo="" docs_path="orgami" exclude="" include="" model="" gh_user=""
   local daily=false daily_at="08:00"
   case ${1:-} in
-    -h | --help) printf 'usage: %s\n' "$INIT_USAGE"; return 0 ;;
+    -h | --help) printf 'usage: %s\n%s\n' "$INIT_USAGE" "$INIT_NOTES"; return 0 ;;
     -*) company="" ;;
     *) company=${1:-}; shift || true ;;
   esac
   while [[ $# -gt 0 ]]; do
     case $1 in
-      -h | --help) printf 'usage: %s\n' "$INIT_USAGE"; return 0 ;;
+      -h | --help) printf 'usage: %s\n%s\n' "$INIT_USAGE" "$INIT_NOTES"; return 0 ;;
       --org) need_arg "$1" $#; org=$2; shift 2 ;;
       --docs-repo) need_arg "$1" $#; docs_repo=$2; shift 2 ;;
       --no-docs) docs_repo=""; shift ;;
@@ -71,6 +77,9 @@ cmd_init() {
         need_arg "$1" $# "--include wants repository names, e.g. --include shop,shop-api"
         include=$2; shift 2 ;;
       --model) need_arg "$1" $#; model=$2; shift 2 ;;
+      --gh-user)
+        need_arg "$1" $# "--gh-user wants a GitHub login that gh is signed in as, e.g. --gh-user octocat (gh auth status lists them)"
+        gh_user=$2; shift 2 ;;
       --daily) daily=true; shift ;;
       --no-daily) daily=false; shift ;;
       --daily-at)
@@ -109,6 +118,14 @@ cmd_init() {
   done < <(jq -r '.[]' <<<"$include_json")
 
   need gh
+  # The probes below already read GitHub as that account: the one the token on
+  # this machine can see may be another.
+  if [[ -n $gh_user ]]; then
+    valid_gh_name "$gh_user" owner || die "--gh-user '$gh_user' is not a GitHub login"
+    gh_user_token "$gh_user"
+    [[ ${ORGAMI_GH_USER-} == "$gh_user" ]] ||
+      log "GH_TOKEN or GITHUB_TOKEN is set, so it is used instead of $gh_user while it is — unset it to read as $gh_user"
+  fi
   init_check_org "$org"
 
   local dir
@@ -116,7 +133,8 @@ cmd_init() {
   [[ -f $dir/config.json ]] && die "'$company' already exists at $dir"
   mkdir -p "$dir"/{cache/prs,cache/repos,cache/src,reports,map}
 
-  # $incl, not $include: jq 1.6 reads $include as its module keyword.
+  # $incl, not $include: jq 1.6 reads $include as its module keyword. A config
+  # has no gh_user unless one was asked for, so it reads as it always has.
   jq -n \
     --arg company "$company" \
     --arg org "$org" \
@@ -127,9 +145,11 @@ cmd_init() {
     --argjson exclude "$exclude_json" \
     --argjson incl "$include_json" \
     --arg model "${model:-claude-sonnet-5}" \
+    --arg gh_user "$gh_user" \
     '{company: $company, org: $org, docs_repo: $docs_repo, docs_path: $docs_path,
       daily: $daily, daily_at: $daily_at,
-      exclude: $exclude, include: $incl, report_model: $model}' \
+      exclude: $exclude, include: $incl, report_model: $model}
+     + (if $gh_user != "" then {gh_user: $gh_user} else {} end)' \
     >"$dir/config.json.tmp"
   mv "$dir/config.json.tmp" "$dir/config.json"
 
