@@ -752,6 +752,14 @@ declare_check() {
   echo "declare: refuses trunk and empty branches, --dry-run runs nothing, only the orgami block is replaced"
 }
 
+# `orgami say` writes to GitHub and `orgami messages` quotes other sessions, so
+# what is pinned is where each refuses, what a hook may carry, and that a read
+# that failed never reads as none. A scratch repo and a gh stub.
+messages_check() {
+  ./test/messages_test.sh </dev/null >/dev/null
+  echo "messages: say screened and asked before any gh call, marked comments only, hook lines without words, read once"
+}
+
 # `orgami threads` sends Slack text to a model, so what is pinned is what it
 # must do first: read only your own declarations, redact, cite, hold the draft.
 threads_check() {
@@ -853,6 +861,7 @@ CHECKS=(
   --hook-near:hook_near
   --slack:slack_check
   --declare:declare_check
+  --messages:messages_check
   --threads:threads_check
   --web-now:web_now
 )
