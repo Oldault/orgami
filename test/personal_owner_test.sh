@@ -89,7 +89,7 @@ case "$1 ${2-}" in
     while [[ $# -gt 0 ]]; do [[ $1 == --repo ]] && repos+=("${2#*/}"); shift; done
     printf '%s\n' "${repos[@]}" | jq -Rsc 'split("\n") | map(select(. != "")) | map({
       repository: {name: .}, sha: ("sha-" + .), author: {login: "dev"},
-      commit: {message: "m (#1)", author: {date: "2026-03-03T09:00:00Z", name: "dev"}}})'
+      commit: {message: (if . == "f" then "pushed straight to main" else "m (#1)" end), author: {date: "2026-03-03T09:00:00Z", name: "dev"}}})'
     ;;
   "repo clone")
     git clone -q "$STUB/src/${3#*/}" "$4"
@@ -215,6 +215,9 @@ check "commits searched by repo, five at most" "$(cat "$stub/commit-searches")" 
 "search commits --repo nextrie/a --repo nextrie/b --repo nextrie/c --repo nextrie/d --repo nextrie/e --author-date 2026-03-03 --limit 100 --json repository,sha,commit,author
 search commits --repo nextrie/f --author-date 2026-03-03 --limit 100 --json repository,sha,commit,author"
 check "the day's figures" "$(jq -c '[.merged, .commits]' <<<"$out")" '[7,6]'
+# A commit message with no (#N) is work that never had a pull request: it has to
+# stay in the day, as one commit outside a PR, not vanish from the cache.
+check "a commit with no pull request is kept" "$(jq -c '.commits_outside_prs' <<<"$out")" '1'
 
 : >"$stub/queries"
 orgami env ORGAMI_COMPANY=acme "$root/bin/orgami" daily --date 2026-03-03 --stats-only

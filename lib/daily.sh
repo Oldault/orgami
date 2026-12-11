@@ -57,7 +57,9 @@ daily_cache() {
         message: (.commit.message | split("\n")[0]),
         sha: (.sha | .[0:7]),
         at: .commit.author.date,
-        pull_request: (.commit.message | capture("\\(#(?<n>[0-9]+)\\)") | .n // null)
+        # capture yields nothing on a message with no (#N), so the default has to
+        # sit outside it, or a commit that never had a pull request drops out.
+        pull_request: ((.commit.message | capture("\\(#(?<n>[0-9]+)\\)") | .n) // null)
       }]}' >"$tmp"
   mv "$tmp" "$out"
 
