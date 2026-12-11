@@ -158,6 +158,10 @@ Work in flight
   orgami declare "<intent>" [--zone p…] [--base B] [--yes] [--dry-run] [--json]
                                         open or update a draft PR as this session's
                                         declaration — pushes, asks first
+  orgami say <PR|branch> "<text>" [--repo R] [--yes] [--dry-run] [--json]
+                                        leave a message on that open PR for the
+                                        sessions working on it — posts, asks first
+  orgami messages [--all] [--json]      the messages left for you, marked read once shown
   orgami threads [--since 7d] [--dry-run] [--json]
                                         turn your closed Slack threads into held note drafts
 
@@ -341,6 +345,10 @@ case $cmd in
     # Each lib sources what it needs, so a hook calling `near` pays for no more.
     # shellcheck source=/dev/null
     source "$ROOT/lib/$cmd.sh"
+    "cmd_$cmd" "$@"
+    ;;
+  say | messages)
+    source "$ROOT/lib/messages.sh"
     "cmd_$cmd" "$@"
     ;;
   playbook | playbooks)
