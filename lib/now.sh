@@ -780,18 +780,27 @@ _now_join() {
                                         ({deleted: 0, open_pr: 0, merged_pr: 0, closed_pr: 0, in_trunk: 0};
                                          .[$e.key] += ($e.value // 0)))},
                   ci: {ok: $ci_ok},
+                  # Read with the open PRs, so not read when they were not.
+                  # A reading from before messages existed has no .messages:
+                  # that too is "not read", never "none".
+                  messages: (if $p != null and ($p.messages | type) == "object"
+                             then {ok: true, count: ($p.messages.items | length), prs: $p.messages.prs,
+                                   unread_prs: $p.messages.unread_prs, cut: $p.messages.cut}
+                             else {ok: false, count: 0} end),
                   log: $logs[0]}
                  + (if $s != null then {slack: ($s | del(.declarations, .people_learned))} else {} end)),
        work: ((if $p != null then $p.items else [] end) + [$b[].items[]]),
        trunks: [$c[].trunks[]],
        hot: $hot[0],
        declarations: (if $s != null then $s.declarations // [] else [] end),
+       messages: (if $p != null then $p.messages.items // [] else [] end),
        errors: $errors[0]}' >"$tmp" 2>"$_NOW_WORK/join.err" ||
     ! json_test '.version == 1 and (.generated_epoch | type) == "number"
       and (.work | type) == "array"
       and all(.work[]; type == "object" and (.id | type) == "string" and (.repo | type) == "string" and (.url | type) == "string")
       and (.trunks | type) == "array" and all(.trunks[]; type == "object")
-      and (.declarations | type) == "array" and (.errors | type) == "array" and (.hot | type) == "object"' \
+      and (.declarations | type) == "array" and (.errors | type) == "array" and (.hot | type) == "object"
+      and (.messages | type) == "array"' \
       "$tmp"; then
     rm -f "$tmp"
     log "the sources did not join into a reading: $(head -1 "$_NOW_WORK/join.err" 2>/dev/null)"

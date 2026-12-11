@@ -50,6 +50,52 @@ def nc_pr_item(redact):
               title: (($p.title // "") | redact),
               body: (($p.bodyText // "") | redact | .[0:600])}};
 
+# --- messages (orgami say) ---------------------------------------------------------
+
+# What `orgami say` opens every comment with, and the footer it closes it with.
+# Only a comment that starts with the marker is a message: the same words
+# quoted further down a human review are review chatter, not one.
+def nc_say_open: "^\\s*<!-- orgami:say v1 -->[ \\t]*\\r?\\n?";
+def nc_say_foot: "\\s*<sub>orgami say(?: from `(?<from>[^`\\n]{1,200})`)?</sub>\\s*$";
+
+# One PR node's orgami messages, newest last; null when the node carries no
+# comments at all, which is "not read", never "none". The text is redacted
+# before it is cut, so a secret past the cut is never half-printed.
+def nc_pr_messages(redact):
+  . as $p
+  | if (($p.comments | type) != "object") or (($p.comments.nodes | type) != "array") then null
+    else [$p.comments.nodes[]
+          | select(type == "object" and (.body | type) == "string" and (.url | type) == "string")
+          | select(.body | test(nc_say_open))
+          | (.body | sub(nc_say_open; "")) as $rest
+          | ([$rest | match(nc_say_foot) | .captures[] | select(.name == "from") | .string] | first // null) as $from
+          | ($rest | sub(nc_say_foot; "") | sub("\\s+$"; "") | redact) as $text
+          | {id: .url,
+             url: .url,
+             repo: $p.repository.name,
+             number: $p.number,
+             pr_url: $p.url,
+             pr_author: ($p.author.login? // "ghost"),
+             pr_branch: $p.headRefName,
+             author: (.author.login? // "ghost"),
+             created: .createdAt,
+             from_branch: $from,
+             text_truncated: (($text | length) > 2000),
+             quoted: {author: (.author.login? // "ghost"), date: .createdAt, url: .url,
+                      text: $text[0:2000]}}]
+    end;
+
+# Every node's messages, and what could not be read: a node without comments
+# (unread_prs), and one with more comments than the last 20 asked for (cut),
+# where an older message may be hidden behind newer chatter.
+def nc_messages_output(redact):
+  unique_by([.repository.name, .number])
+  | {prs: length,
+     unread_prs: ([.[] | select((.comments.nodes? | type) != "array")] | length),
+     cut: ([.[] | select((.comments.nodes? | type) == "array"
+                         and (.comments.totalCount // 0) > (.comments.nodes | length))] | length),
+     items: ([.[] | nc_pr_messages(redact) // [] | .[]] | unique_by(.id) | sort_by(.created))};
+
 # The pulled search nodes to the collector's output. Only the watched
 # repositories are kept, matched without case, as GitHub spells a name the way
 # it was created. $queries is one search to a line; $metas the {issue_count,
@@ -60,8 +106,8 @@ def nc_prs_output($repos; $queries; $metas; $unreadable; redact):
   ($repos | map(ascii_downcase)) as $want
   | [.[]
      | select(type == "object" and .number != null)
-     | select((.repository.name // "" | ascii_downcase) as $r | any($want[]; . == $r))
-     | nc_pr_item(redact)]
+     | select((.repository.name // "" | ascii_downcase) as $r | any($want[]; . == $r))] as $nodes
+  | [$nodes[] | nc_pr_item(redact)]
   | unique_by(.id)
   | sort_by(.updated) | reverse
   | {ok: true,
@@ -69,7 +115,8 @@ def nc_prs_output($repos; $queries; $metas; $unreadable; redact):
      query: ($queries | split("\n") | map(select(. != "")) | join("; ")),
      truncated: any($metas[]; (.issue_count // 0) > (.read // 0)),
      unreadable: $unreadable,
-     items: .};
+     items: .,
+     messages: ($nodes | nc_messages_output(redact))};
 
 # --- branches pushed with no pull request -----------------------------------------
 

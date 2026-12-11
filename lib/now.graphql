@@ -19,6 +19,7 @@ query($q: String!, $after: String, $first: Int!) {
         bodyText
         files(first: 100) { nodes { path } }
         commits(last: 1) { nodes { commit { oid statusCheckRollup { state } } } }
+        comments(last: 20) { totalCount nodes { url createdAt author { login } body } }
       }
     }
   }

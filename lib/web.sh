@@ -231,7 +231,10 @@ web_sources() {
       runbooks: ($runbooks[0] // []),
       reports: ($reports[0] // []),
       daily: ($daily[0] // [])}
-     + (if $with_now then {now: {reading: ($now_reading[0] // null), people: ($now_people[0] // null)}}
+     # Messages between sessions are addressed to one person and never drawn
+     # on the tab, so the page does not carry them.
+     + (if $with_now then {now: {reading: ($now_reading[0] // null | if type == "object" then del(.messages) else . end),
+                                 people: ($now_people[0] // null)}}
         else {} end)'
 
   rm -f "$notes" "$weeks" "$days" "$pages" "$decisions" "$playbooks" "$runbooks" "$reports" "$daily"
