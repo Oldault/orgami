@@ -230,7 +230,10 @@ done <"$plan"
 # The same words again within the window tell the agent nothing new. The
 # reading's age is left out of the comparison: it changes every minute, and
 # "3 min old" then "5 min old" is still the same news.
-same=$(sed -E 's/reading ([0-9]+ (min|h|d) old|under a minute old|of unknown age)/reading/g' <<<"$said" 2>/dev/null) || same=$said
+# A message's age is left out for the same reason: "2 min ago" then "3 min ago"
+# is the same unread message.
+same=$(sed -E -e 's/reading ([0-9]+ (min|h|d) old|under a minute old|of unknown age)/reading/g' \
+  -e 's/ ([0-9]+ (min|h|d) ago|just now|at an unknown time)(,| \+|$| —)/\3/g' <<<"$said" 2>/dev/null) || same=$said
 k=$(key "said:$session:$same") || exit 0
 [[ -n $k ]] || exit 0
 recent "said-$k" && exit 0

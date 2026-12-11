@@ -266,6 +266,24 @@ _near_main() {
     die "could not read $NOW_DIR/now.json — run: orgami now --refresh"
   fi
   [[ -z $result ]] || printf '%s\n' "$result"
+  [[ $hook == false ]] || _near_messages_line "$repo" "$branch"
+}
+
+# _near_messages_line <repo> <branch> — for the session start and the edit
+# hook, one more line when messages for me are unread (lib/messages.jq):
+# counts, PR numbers, logins and ages, never a word of a message. The read
+# state is only read here; `orgami messages` is what marks a message read.
+_near_messages_line() {
+  local f=$NOW_DIR/messages.json st='{"read":{},"sent":{}}' me line
+  if [[ -f $f ]] && json_test 'type == "object"' "$f"; then
+    st=$(jq -c 'def obj: if type == "object" then . else {} end; {read: (.read | obj), sent: (.sent | obj)}' "$f" 2>/dev/null) ||
+      st='{"read":{},"sent":{}}'
+  fi
+  me=$(jq -r '.me // empty | strings' <<<"$NOW_CFG")
+  line=$(jq -r -L "$ROOT/lib" --argjson state "$st" --arg me "$me" --arg repo "$1" --arg branch "$2" \
+    --argjson now "$(now_epoch)" 'include "messages"; msg_hook_line($me; $repo; $branch; $state; $now)' \
+    "$NOW_DIR/now.json" 2>/dev/null) || return 0
+  [[ -z $line ]] || printf '%s\n' "$line"
 }
 
 cmd_near() {

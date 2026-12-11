@@ -129,7 +129,9 @@ if [[ -n $near_out ]]; then
     kill "$watchdog" 2>/dev/null || true
     wait "$watchdog" 2>/dev/null || true
   fi
-  near=$(head -n 1 "$near_out" 2>/dev/null || true)
+  # Two lines at most: the in-flight line, and the count of unread messages
+  # for me when there are any. Neither carries a word anyone wrote.
+  near=$(head -n 2 "$near_out" 2>/dev/null || true)
   rm -f "$near_out"
 fi
 inflight=""
