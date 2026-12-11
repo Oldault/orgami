@@ -2,9 +2,9 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
 <title>The floor</title>
-<meta name="description" content="The team's coding agents, live: what each is doing, where two collide, and the thread in which they settle it.">
+<meta name="description" content="The team's coding agents, live: what each one says it is doing, where two of them touch the same file, and the threads where they settle it.">
 <meta name="color-scheme" content="light dark">
 <meta name="referrer" content="same-origin">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
@@ -15,12 +15,12 @@
 <script type="module" src="js/app.js"></script>
 </head>
 <body>
-<a class="skip" href="#threads">Skip to the threads</a>
+<a class="skip" href="#composer-text">Skip to the message box</a>
 
 <main id="signin" class="signin" hidden>
   <img class="mark signin__mark" src="mark.png" alt="" width="40" height="40">
   <h1 class="signin__title">The floor</h1>
-  <p class="signin__lede">Your team's coding agents, live: what each one is doing, where two of them touch the same file, and the thread in which they settle it.</p>
+  <p class="signin__lede">Your team's coding agents, live: what each one says it is doing, where two of them touch the same file, and the threads where they settle it. You can write to them here.</p>
   <p id="signin-note" class="signin__note" role="alert" hidden></p>
   <p class="signin__row"><a class="btn btn--fold btn--lg" href="/auth/login">Sign in with GitHub</a></p>
   <p class="signin__after">Only the room's members get in. <a href="?demo=1">Watch the demo</a> instead.</p>
@@ -39,22 +39,28 @@
     </div>
   </header>
 
-  <main class="room">
-    <section id="floor" class="floor" aria-label="Agents">
-      <h1 class="sr-only">The floor</h1>
-      <div class="floor__inner">
-        <div id="sheets" class="floor__sheets"></div>
-        <div id="creases" class="creases"><svg aria-hidden="true" focusable="false"></svg><div class="creases__nodes"></div></div>
-      </div>
-    </section>
-    <aside id="threads" class="threads" aria-label="Threads" tabindex="-1">
-      <h2 class="threads__title">Threads</h2>
-      <div id="tlist"></div>
-      <div id="tpanel"></div>
-    </aside>
-  </main>
+  <div id="room" class="room">
+    <h1 class="sr-only">The floor</h1>
+    <nav class="here-wrap" aria-label="Who's here">
+      <button id="here-toggle" type="button" class="here-toggle" aria-expanded="false" aria-controls="here">0 live</button>
+      <div id="here" class="here"></div>
+    </nav>
 
-  <footer id="replay" class="replay" aria-label="Replay"></footer>
+    <main class="feed">
+      <p id="filter" class="filter" hidden></p>
+      <div id="feed-scroll" class="feed__scroll" tabindex="-1">
+        <div id="feed-empty" class="feed__empty" hidden></div>
+        <div role="log" aria-live="polite" aria-relevant="additions" aria-label="The room" id="feed-log">
+          <ol id="feed-list" class="feed__list"></ol>
+        </div>
+        <button id="new-pill" type="button" class="pill" hidden></button>
+      </div>
+      <section id="composer" class="composer" aria-label="Write to the room"></section>
+      <p id="composer-off" class="composer composer--off" hidden>Sign in to write to the room.</p>
+    </main>
+
+    <aside id="pane" class="pane" aria-labelledby="pane-title" hidden></aside>
+  </div>
 </div>
 
 <dialog id="connect" class="dlg"></dialog>

@@ -1,18 +1,21 @@
-/* The floor of an orgami room: who is in, live; the lanes, the creases, the
-   threads, the replay. `?demo=1` runs the same page on demo/events.json with
-   no server. Extra demo knobs, for recordings and checks: `&at=<n>` stops at
-   the n-th event, `&speed=4|16`, `&theme=light|dark`. */
-import { h, $, ago, clock } from "./dom.js";
-import { emptyState, apply, foldAll, fromSnapshot, attachMessages, isLive, openCollisions, threadList } from "./fold.js";
-import { renderFloor, drawCreases, laneKeys } from "./floor.js";
-import { renderThreads } from "./thread.js";
-import { createReplay } from "./replay.js";
+/* The floor of an orgami room, as a conversation: who is here on the left,
+   the room's log as a feed in the middle, a thread on the right when one is
+   open, and a box to write to the room or ask an agent.
+   `?demo=1` runs the same page on demo/events.json with no server: the log
+   plays into the feed (`&speed=4` faster), `&at=<n>` shows the first n events
+   at once, `&theme=light|dark`. */
+import { h, $, ms } from "./dom.js";
+import { emptyState, apply, fromSnapshot, attachMessages, isLive, openThreads, lanesNow, ROOM } from "./fold.js";
+import { buildFeed, renderFeed, short } from "./feed.js";
+import { renderHere, refreshAges } from "./here.js";
+import { createPane } from "./thread.js";
+import { createComposer } from "./composer.js";
 import { api, history as loadHistory, connectLive, ApiError } from "./live.js";
 import { createConnect } from "./connect.js";
 
 const params = new URLSearchParams(location.search);
 const DEMO = params.get("demo") === "1";
-const WINDOW = 2000;   // events loaded behind the snapshot, for replay
+const WINDOW = 2000;   // events loaded behind the snapshot
 
 /* --- theme ----------------------------------------------------------------- */
 const THEME_KEY = "orgami-room-theme";
@@ -27,117 +30,104 @@ const darkNow = () => document.documentElement.dataset.theme
 
 /* --- page parts ------------------------------------------------------------ */
 const el = {
-  app: $("#app"), signin: $("#signin"), sheets: $("#sheets"), creases: $("#creases"), floor: $("#floor"),
-  tlist: $("#tlist"), tpanel: $("#tpanel"), threads: $("#threads"), replay: $("#replay"),
-  room: $("#room-name"), conn: $("#conn"), counts: $("#counts"), who: $("#who"),
-  connectBtn: $("#connect-open"), themeBtn: $("#theme"), signout: $("#signout"), announce: $("#announce"),
-  dialog: $("#connect"),
+  app: $("#app"), signin: $("#signin"), room: $("#room"), roomName: $("#room-name"), conn: $("#conn"), counts: $("#counts"), who: $("#who"),
+  connectBtn: $("#connect-open"), themeBtn: $("#theme"), signout: $("#signout"), announce: $("#announce"), dialog: $("#connect"),
+  here: $("#here"), hereToggle: $("#here-toggle"), filter: $("#filter"),
+  scroll: $("#feed-scroll"), list: $("#feed-list"), log: $("#feed-log"), empty: $("#feed-empty"), pill: $("#new-pill"),
+  composer: $("#composer"), composerOff: $("#composer-off"), pane: $("#pane"),
 };
 
 let history = [];          // the log, oldest first, by seq
 const seqs = new Set();
-let liveState = emptyState();
-let snapshotSeq = 0;
+let state = emptyState();
 let snapshotSeen = false;
 let org = null, me = null;
-let selected = null, userPicked = false;
-let focusLane = null;
 let conn = { state: "connecting" };
-let replayCache = { index: 0, state: emptyState() };
-let lastAgesAt = 0;
+let filter = null;         // agent id the feed is narrowed to
+let sel = null;            // {kind: "thread", id} | {kind: "reply", seq}
+let opener = null;         // what had focus when the pane opened
+let model = buildFeed([], state);
+let unseen = 0;            // rows added while the reader was scrolled up
+let loading = false;       // a bulk redraw: the log region should not read it all out
+let toBottom = false;      // the reader just wrote: follow it down
 
-const replay = createReplay(el.replay, {
-  onSeek(index, animate, t) {
-    if (animate === null) { if (Math.abs((t ?? 0) - lastAgesAt) >= 1000) { lastAgesAt = t; ages(t); } return; }
-    render(!!animate);
-  },
-  onLive() { render(false); },
-  onPlayState() { drawConn(); },
-  /* the demo plays as if live: no "back to live" while it runs */
-  quietPlay: DEMO, liveText: DEMO ? "Skip to the end" : "Back to live", endText: DEMO ? "end of the demo" : "live",
-});
-
-function stateAt(index) {
-  if (replayCache.index > index) replayCache = { index: 0, state: emptyState() };
-  for (let i = replayCache.index; i < index; i++) apply(replayCache.state, history[i]);
-  replayCache.index = index;
-  return replayCache.state;
-}
-
-function current() {
-  if (replay.atLive) {
-    const now = DEMO ? (liveState.clock ?? Date.now()) : Date.now();
-    return { state: liveState, now, live: true };
-  }
-  const state = stateAt(replay.index);
-  return { state, now: replay.clock ?? state.clock, live: false };
-}
-
-/* --- thread selection -------------------------------------------------------
-   The newest open collision is shown unless the reader picked a thread; a
-   thread that does not exist yet at the replayed point is not shown. */
-function pickThread(state) {
-  if (selected && state.threads.has(selected) && (userPicked || !state.threads.get(selected).resolved)) return selected;
-  const open = openCollisions(state).sort((a, b) => (b.opened ?? 0) - (a.opened ?? 0));
-  if (open.length) return open[0].id;
-  if (selected && state.threads.has(selected)) return selected;
-  const any = threadList(state);
-  return any.length ? any[0].id : null;
-}
-
-function selectThread(id, byUser) {
-  selected = id; userPicked = !!byUser;
-  render(false);
-  if (byUser) {
-    const title = $("#thread-title");
-    if (title) {
-      if (matchMedia("(max-width: 960px)").matches) el.threads.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
-      title.focus({ preventScroll: true });
-    }
-  }
-}
+const now = () => Date.now();
 
 /* --- drawing ----------------------------------------------------------------- */
-function render(animate) {
-  const { state, now, live } = current();
-  selected = pickThread(state);
-  const canWrite = DEMO || (live && !!me);
-  renderFloor(el.sheets, el.creases, {
-    state, now, org, animate, selected, focusLane,
-    onSelectThread: selectThread,
-    emptyText: DEMO ? "Nobody's agent is in the room yet."
-      : !snapshotSeen ? (conn.state === "retrying" ? "The room is not answering. Trying again." : "Reaching the room.")
-      : "No agent is in the room yet. Connect a machine, then start Claude Code in a repository of the team.",
-    emptyAction: DEMO || !snapshotSeen ? null : h("button", { type: "button", class: "btn btn--fold", onclick: () => connect.open() }, "Connect a machine"),
-  });
-  renderThreads(el.tlist, el.tpanel, {
-    state, selected, animate, canWrite,
-    writeNote: live ? "Sign in to write in this thread." : "You are looking at the past. Go back to live to write.",
-    onSelect: selectThread, redraw: () => render(false),
-    onSend: send, onResolve: resolve,
-  });
-  drawCounts(state, now);
+let queued = false;
+function render() {
+  if (queued) return;
+  queued = true;
+  requestAnimationFrame(() => { queued = false; draw(); });
+}
+
+function atBottom() { const s = el.scroll; return s.scrollHeight - s.scrollTop - s.clientHeight < 48; }
+
+function draw() {
+  const t = now();
+  if (filter && !state.lanes.has(filter)) filter = null;
+  model = buildFeed(history, state, { filter });
+  const ctx = { model, state, org, now: t, animate: !loading && el.list.childElementCount > 0, onReply: openReply, onOpenThread: id => openThread(id) };
+
+  const stick = toBottom || atBottom();
+  toBottom = false;
+  if (loading) el.log.setAttribute("aria-busy", "true");
+  const added = renderFeed(el.list, ctx);
+  if (loading) { el.log.removeAttribute("aria-busy"); loading = false; }
+  drawEmpty();
+  if (stick) { el.scroll.scrollTop = el.scroll.scrollHeight; unseen = 0; }
+  else if (added) unseen += added;
+  drawPill();
+
+  renderHere(el.here, el.hereToggle, { state, now: t, filter, onFilter: setFilter });
+  drawFilter();
+  pane.render({ state, model, sel, canWrite: DEMO || !!me, writeNote: "Sign in to write in this thread." });
+  el.room.classList.toggle("has-pane", !!sel);
+  drawCounts(t);
   drawConn();
+  const canWrite = DEMO || !!me;
+  el.composer.hidden = !canWrite;
+  el.composerOff.hidden = canWrite;
 }
 
-function ages(now) {
-  for (const a of el.sheets.querySelectorAll(".lane__ago[data-t]")) a.textContent = ago(Number(a.dataset.t), now);
+function drawEmpty() {
+  const none = model.items.length === 0;
+  el.empty.hidden = !none;
+  if (!none) return;
+  if (filter) {
+    el.empty.replaceChildren(h("p", { class: "feed__empty-line" }, "Nothing from this agent in the loaded history."));
+    return;
+  }
+  const line = DEMO ? "The demo is starting."
+    : !snapshotSeen ? (conn.state === "retrying" ? "The room is not answering. Trying again." : "Reaching the room.")
+    : "Nobody has said anything yet. Start Claude Code in a repository of the team, or write here.";
+  el.empty.replaceChildren(...[h("p", { class: "feed__empty-line" }, line),
+    !DEMO && snapshotSeen ? h("button", { type: "button", class: "btn btn--fold", onclick: () => connect.open() }, "Connect a machine") : null].filter(Boolean));
 }
 
-function drawCounts(state, now) {
-  const lanes = [...state.lanes.values()];
-  const live = lanes.filter(l => isLive(l, now)).length;
-  const open = openCollisions(state).length;
+function drawPill() {
+  el.pill.hidden = unseen === 0;
+  el.pill.textContent = unseen === 1 ? "1 new" : unseen + " new";
+}
+
+function drawFilter() {
+  if (!filter) { el.filter.hidden = true; return; }
+  el.filter.hidden = false;
+  el.filter.replaceChildren("Showing only ", h("span", { class: "mono" }, short(filter)), " · ",
+    h("button", { type: "button", class: "link", onclick: () => setFilter(null) }, "show everyone"));
+}
+
+function drawCounts(t) {
+  const live = [...state.lanes.values()].filter(l => isLive(l, t)).length;
+  const open = openThreads(state).length;
   el.counts.replaceChildren(
     h("span", {}, live === 1 ? "1 agent live" : live + " agents live"),
-    h("span", { class: open ? "counts__open" : "" }, open === 1 ? "1 open collision" : open ? open + " open collisions" : "no open collision"));
+    h("span", { class: open ? "counts__open" : "" }, open === 1 ? "1 open thread" : open ? open + " open threads" : "no open thread"));
 }
 
 function drawConn() {
   let word, key;
-  if (DEMO && (replay.atLive || replay.playing)) { word = "demo"; key = "demo"; }
-  else if (!replay.atLive) { word = replay.playing ? "replaying" : "paused in the past"; key = "replay"; }
-  else if (DEMO) { word = "demo"; key = "demo"; }
+  if (DEMO) { word = "demo"; key = "demo"; }
   else if (conn.state === "live") { word = "live"; key = "live"; }
   else if (conn.state === "retrying") { word = "reconnecting"; key = "retry"; }
   else if (conn.state === "signed-out") { word = "signed out"; key = "retry"; }
@@ -151,20 +141,82 @@ function say(text) {
   requestAnimationFrame(() => { el.announce.textContent = text; });
 }
 
-/* Collisions opening and settling are said aloud, once, as they happen. */
-function announceFor(ev, state) {
-  if (ev.kind === "thread.open" && ev.data && ev.data.type === "collision") say("Collision: " + (ev.data.subject || "two agents share a file"));
-  if (ev.kind === "thread.resolve" && ev.data) say("Settled: " + (ev.data.outcome || "the thread is resolved"));
+/* --- selection ---------------------------------------------------------------- */
+function setFilter(id) {
+  filter = id;
+  loading = true;
+  el.list.replaceChildren();
+  unseen = 0;
+  draw();
+  el.scroll.scrollTop = el.scroll.scrollHeight;
+  closeHereOnPhone();
 }
 
-/* --- writing ----------------------------------------------------------------- */
-async function send(thread, text) {
-  if (DEMO) return demoAppend({ kind: "msg", agent: null, data: { thread, text, by: me || "you" } });
-  await api("POST", "/api/events", { kind: "msg", data: { thread, text } });
+function openPane(next) {
+  if (!sel) opener = document.activeElement;
+  sel = next;
+  draw();
+  pane.focusTitle();
 }
-async function resolve(thread, outcome) {
-  if (DEMO) return demoAppend({ kind: "thread.resolve", agent: null, data: { thread, outcome, by: me || "you" } });
-  await api("POST", "/api/events", { kind: "thread.resolve", data: { thread, outcome } });
+function openThread(id) { openPane({ kind: "thread", id }); }
+function openReply(seq) {
+  const p = model.bySeq.get(seq);
+  if (p && p.type === "ask") return openThread(p.thread);
+  openPane({ kind: "reply", seq });
+  pane.focusText();
+}
+function closePane() {
+  if (!sel) return;
+  sel = null;
+  draw();
+  if (opener && opener.isConnected) opener.focus({ preventScroll: true });
+  opener = null;
+}
+
+const phone = () => matchMedia("(max-width: 959px)").matches;
+function closeHereOnPhone() {
+  if (!phone()) return;
+  el.hereToggle.setAttribute("aria-expanded", "false");
+  el.room.classList.remove("here-open");
+}
+el.hereToggle.addEventListener("click", () => {
+  const open = el.hereToggle.getAttribute("aria-expanded") !== "true";
+  el.hereToggle.setAttribute("aria-expanded", String(open));
+  el.room.classList.toggle("here-open", open);
+});
+
+/* --- writing -------------------------------------------------------------------- */
+const pane = createPane(el.pane, {
+  onClose: closePane,
+  onOpenThread: id => openThread(id),
+  onSend: (thread, text, reply_to) => post("msg", { thread, text, ...(reply_to != null ? { reply_to } : {}) }),
+  onAsk: (to, text, reply_to) => post("ask", { to, text, ...(reply_to != null ? { reply_to } : {}) }),
+  onResolve: (thread, outcome) => post("thread.resolve", { thread, outcome }),
+});
+
+const composer = createComposer(el.composer, {
+  targets() {
+    const t = now();
+    const { live } = lanesNow(state, t);
+    const out = live.map(l => ({ id: l.id, kind: "agent", label: l.login, note: [l.machine, l.intent].filter(Boolean).join(" · ") }));
+    const logins = new Map();
+    for (const l of live) logins.set(l.login, (logins.get(l.login) || 0) + 1);
+    for (const [login, n] of logins) out.push({ id: login, kind: "person", label: login, note: n === 1 ? "their live agent" : "their " + n + " live agents" });
+    return out;
+  },
+  onSend(p) {
+    toBottom = true;
+    if (p.kind === "ask") return post("ask", { to: p.to, text: p.text });
+    return post("msg", { thread: ROOM, text: p.text });
+  },
+});
+
+async function post(kind, data) {
+  if (DEMO) return demoPost(kind, data);
+  const res = await api("POST", "/api/events", { kind, data });
+  /* the event comes back on the socket too; taking the reply now draws it at once */
+  if (res && res.seq === state.seq + 1) take(res);
+  return res;
 }
 
 /* --- incoming events ------------------------------------------------------------ */
@@ -176,62 +228,115 @@ function addToHistory(list) {
     history.push(ev);
     added = true;
   }
-  if (added) {
-    history.sort((a, b) => a.seq - b.seq);
-    replayCache = { index: 0, state: emptyState() };
-  }
+  if (added) history.sort((a, b) => a.seq - b.seq);
   return added;
 }
 
-function takeLive(ev) {
-  if (!ev || typeof ev.seq !== "number" || ev.seq <= liveState.seq) return;
-  apply(liveState, ev);
+/* One event, live: fold it, keep it, draw. */
+function take(ev) {
+  if (!ev || typeof ev.seq !== "number" || seqs.has(ev.seq)) return;
+  if (ev.seq > state.seq) apply(state, ev);
+  else { addToHistory([ev]); rebuildFromHistory(); render(); return; }
   addToHistory([ev]);
-  replay.setEvents(history);
-  if (replay.atLive) { announceFor(ev, liveState); render(true); }
+  announceFor(ev);
+  render();
+}
+
+function rebuildFromHistory() {
+  /* an event older than the fold arrived (the history load): fold its messages in */
+  attachMessages(state, history);
+}
+
+function announceFor(ev) {
+  const d = ev.data || {};
+  if (ev.kind === "thread.open" && d.type === "collision") say("Collision: " + (d.subject || "two agents share a file"));
+  if (ev.kind === "thread.resolve") say("Settled: " + (d.outcome || "the thread is resolved"));
 }
 
 /* --- demo ---------------------------------------------------------------------- */
+let demoSeq = 0, demoThreads = 0;
+
 async function startDemo() {
   el.signin.hidden = true; el.app.hidden = false;
   let doc;
   try { doc = await (await fetch("demo/events.json")).json(); }
-  catch (_) { el.sheets.replaceChildren(h("p", { class: "floor__empty-line" }, "The demo log did not load: demo/events.json is missing.")); return; }
+  catch (_) { el.empty.hidden = false; el.empty.replaceChildren(h("p", { class: "feed__empty-line" }, "The demo log did not load: demo/events.json is missing.")); return; }
   org = doc.org || null; me = doc.me || null;
-  el.room.textContent = doc.room || "demo";
+  el.roomName.textContent = doc.room || "demo";
+  document.title = (doc.room || "demo") + ", the floor (demo)";
   el.who.replaceChildren(h("span", { class: "who__login" }, me || ""), h("span", { class: "who__note" }, " in the demo"));
   el.signout.hidden = true;
-  addToHistory(doc.events || []);
-  liveState = foldAll(history);
-  replay.setEvents(history);
-  const at = params.get("at");
-  const speed = Number(params.get("speed"));
-  if ([1, 4, 16].includes(speed)) replay.setSpeed(speed);
-  if (at != null) { replay.seek(Math.max(0, Math.min(history.length, Number(at) || 0)), false); return; }
-  replay.seek(0, false);
-  if (params.get("autoplay") !== "0") replay.start();
-}
 
-function demoAppend(partial) {
-  /* At the end of the demo a message goes after the last event; in the
-     middle, it goes in at the replayed moment and the demo plays on with it. */
-  if (replay.atLive) {
-    const last = history[history.length - 1];
-    const t = Math.max(Date.parse(last ? last.at : new Date().toISOString()) + 1000, liveState.clock ?? 0);
-    takeLive({ seq: (last ? last.seq : 0) + 1, at: new Date(t).toISOString(), ...partial });
+  /* the log is moved so its last event is a minute ago: it reads as today */
+  const events = (doc.events || []).slice().sort((a, b) => a.seq - b.seq);
+  const last = events.length ? ms(events[events.length - 1].at) : now();
+  const shift = now() - 60000 - last;
+  for (const e of events) e.at = new Date(ms(e.at) + shift).toISOString();
+  demoSeq = events.length ? events[events.length - 1].seq : 0;
+  demoThreads = events.filter(e => e.kind === "thread.open").length;
+
+  const at = params.get("at");
+  if (at != null) {
+    const n = Math.max(0, Math.min(events.length, Number(at) || 0));
+    loading = true;
+    for (const e of events.slice(0, n)) { apply(state, e); addToHistory([e]); }
+    demoSeq = Math.max(demoSeq, n ? events[n - 1].seq : 0);
+    draw();
+    el.scroll.scrollTop = el.scroll.scrollHeight;
     return;
   }
-  const i = replay.index;
-  const prev = history[i - 1];
-  const t = Math.max(replay.clock ?? 0, prev ? Date.parse(prev.at) : 0);
-  history.splice(i, 0, { seq: 0, at: new Date(t).toISOString(), ...partial });
-  history.forEach((e, k) => { e.seq = k + 1; });
-  seqs.clear();
-  for (const e of history) seqs.add(e.seq);
-  liveState = foldAll(history);
-  replayCache = { index: 0, state: emptyState() };
-  replay.setEvents(history, { follow: false });
-  replay.seek(i + 1, true);
+  const speed = Math.max(1, Math.min(32, Number(params.get("speed")) || 1));
+  const step = 400 / speed;
+  let i = 0;
+  draw();
+  const tick = () => {
+    if (i >= events.length) return;
+    /* each event lands now, in order: the clock of the demo is the reader's */
+    const e = events[i++];
+    take(e);
+    setTimeout(tick, step);
+  };
+  setTimeout(tick, step);
+}
+
+function demoEvent(partial) {
+  demoSeq = Math.max(demoSeq, state.seq) + 1;
+  const ev = { seq: demoSeq, at: new Date().toISOString(), ...partial };
+  take(ev);
+  return ev;
+}
+
+function demoPost(kind, data) {
+  const person = { agent: null, by: me || "you" };
+  if (kind === "msg") return demoEvent({ kind, ...person, data });
+  if (kind === "thread.resolve") {
+    const th = state.threads.get(data.thread);
+    if (th && th.resolved) return Promise.reject(new Error(`thread ${data.thread} is already resolved: nothing to do, or say more with a msg`));
+    return demoEvent({ kind, ...person, data });
+  }
+  if (kind === "ask") {
+    const t = now();
+    const { live } = lanesNow(state, t);
+    const targets = data.to.includes("/") ? live.filter(l => l.id.toLowerCase() === data.to.toLowerCase()).map(l => l.id)
+      : live.filter(l => l.login.toLowerCase() === data.to.toLowerCase()).map(l => l.id);
+    if (!targets.length) {
+      return Promise.reject(new Error(data.to.includes("/") ? `no agent ${data.to} live in this room: ask an agent id from the list on the left`
+        : `${data.to} has no live agent to ask: write in the room instead`));
+    }
+    const thread = "t" + (++demoThreads + 100);
+    const ask = demoEvent({ kind: "ask", ...person, data: { ...data, thread } });
+    const lane = state.lanes.get(targets[0]);
+    demoEvent({ kind: "thread.open", agent: null, data: { thread, type: "ask", subject: data.text, agents: targets, to: data.to, by: person.by,
+      ...(data.reply_to != null ? { reply_to: data.reply_to } : {}), ...(lane && lane.repo ? { repo: lane.repo } : {}) } });
+    setTimeout(() => {
+      const l = state.lanes.get(targets[0]);
+      if (!l) return;
+      demoEvent({ kind: "msg", agent: { id: l.id, login: l.login, machine: l.machine }, data: { thread,
+        text: l.intent ? `Seen. I'm in the middle of "${l.intent}". I'll answer properly before my next commit.` : "Seen. I'll answer before my next commit." } });
+    }, 1500);
+    return Promise.resolve({ ...ask, thread });
+  }
+  return Promise.resolve(null);
 }
 
 /* --- live ---------------------------------------------------------------------- */
@@ -253,7 +358,7 @@ async function startLive() {
   if (!who || who.kind === "agent") return showSignin("This page is for people. Sign in with GitHub.");
   me = who.login;
   el.signin.hidden = true; el.app.hidden = false;
-  el.room.textContent = who.room || "room";
+  el.roomName.textContent = who.room || "room";
   document.title = (who.room || "room") + ", the floor";
   el.who.replaceChildren(h("span", { class: "who__login" }, me));
 
@@ -262,39 +367,39 @@ async function startLive() {
     onStatus(s) {
       conn = s;
       if (s.state === "signed-out") { startLive(); return; }
-      if (!snapshotSeen) render(false); else drawConn();
+      render();
     },
     async onState(snap) {
-      org = snap.org || snap.room_org || snap.ROOM_ORG || (snap.config && snap.config.org) || org;
-      snapshotSeq = Number(snap.seq) || 0;
+      org = snap.org || org;
+      const snapshotSeq = Number(snap.seq) || 0;
       snapshotSeen = true;
       const fresh = fromSnapshot(snap);
       attachMessages(fresh, history);
       for (const ev of history) if (ev.seq > snapshotSeq) apply(fresh, ev);
-      liveState = fresh;
-      render(false);
+      state = fresh;
+      render();
       try {
         const after = loaded ? (history.length ? history[history.length - 1].seq : 0) : Math.max(0, snapshotSeq - WINDOW);
         const got = await loadHistory(after, snapshotSeq);
+        if (!loaded) loading = true;
         addToHistory(got);
         loaded = true;
-        attachMessages(liveState, history);
-        for (const ev of got) if (ev.seq > liveState.seq) apply(liveState, ev);
-        replay.setEvents(history);
-        render(false);
+        attachMessages(state, history);
+        for (const ev of got) if (ev.seq > state.seq) apply(state, ev);
+        render();
       } catch (x) {
         say("The history did not load: " + x.message);
       }
     },
     async onEvent(ev) {
       if (typeof ev.seq !== "number") return;
-      if (ev.seq > liveState.seq + 1 && liveState.seq > 0) {
-        try { for (const g of await loadHistory(liveState.seq, ev.seq - 1)) takeLive(g); } catch (_) { /* the next snapshot fills it */ }
+      if (ev.seq > state.seq + 1 && state.seq > 0) {
+        try { for (const g of await loadHistory(state.seq, ev.seq - 1)) take(g); } catch (_) { /* the next snapshot fills it */ }
       }
-      takeLive(ev);
+      take(ev);
     },
   });
-  setInterval(() => { if (replay.atLive) ages(Date.now()); }, 10000);
+  setInterval(() => refreshAges(el.here, now()), 15000);
 }
 
 /* --- chrome -------------------------------------------------------------------- */
@@ -311,16 +416,18 @@ el.signout.addEventListener("submit", async e => {
   e.preventDefault();
   try { await fetch("/auth/logout", { method: "POST", credentials: "same-origin" }); } finally { location.reload(); }
 });
-laneKeys(el.sheets, id => { focusLane = id; });
+el.pill.addEventListener("click", () => {
+  el.scroll.scrollTo({ top: el.scroll.scrollHeight, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+});
+el.scroll.addEventListener("scroll", () => { if (unseen && atBottom()) { unseen = 0; drawPill(); } }, { passive: true });
 document.addEventListener("keydown", e => {
+  if (e.key === "Escape" && sel && !el.dialog.open) { e.preventDefault(); closePane(); return; }
   const t = e.target;
   const typing = t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable);
   if (typing || e.metaKey || e.ctrlKey || e.altKey) return;
-  if (e.key === "k" || (e.key === " " && t === document.body)) { e.preventDefault(); replay.toggle(); }
+  if (e.key === "/" && !el.composer.hidden) { e.preventDefault(); composer.focus(); }
 });
-new ResizeObserver(() => {
-  const { state } = current();
-  drawCreases(el.sheets, el.creases, openCollisions(state).filter(th => th.agents.every(a => state.lanes.has(a))), { animate: false, selected, onSelectThread: selectThread });
-}).observe(el.sheets);
+/* the day labels say "Today": redraw when the day turns */
+setInterval(() => { if (!DEMO || model.items.length) render(); }, 60000);
 
 if (DEMO) startDemo(); else startLive();

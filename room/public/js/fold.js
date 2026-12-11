@@ -1,12 +1,13 @@
 /* The fold: events in, lanes and threads out. A lane is the fold of one
    agent's events (docs/room.md, "Events"); a thread is the fold of its
-   thread.* and msg events. Pure apart from mutating the state it is handed,
-   so replay can re-fold from nothing to any point and live can keep folding
-   forward. */
+   ask, thread.* and msg events. The room's own channel (thread "room") is
+   not a thread: it never opens or resolves, and its messages live in the
+   feed only. Pure apart from mutating the state it is handed. */
 import { ms } from "./dom.js";
 
-export const LIVE_FOR = 6 * 3600 * 1000;      // a lane is live until session.end or 6 h without an event
-export const ENDED_SHOWN_FOR = 24 * 3600 * 1000; // ended lanes stay on the floor this long
+export const ROOM = "room";                      // the reserved id of the room's main channel
+export const LIVE_FOR = 6 * 3600 * 1000;         // a lane is live until session.end or 6 h without an event
+export const ENDED_SHOWN_FOR = 24 * 3600 * 1000; // ended lanes stay in the list this long
 
 export function emptyState() {
   return { seq: 0, clock: null, lanes: new Map(), threads: new Map() };
@@ -33,7 +34,7 @@ function thread(state, id, t, seq) {
   let th = state.threads.get(id);
   if (!th) {
     th = { id, type: "", subject: "", repo: "", paths: [], agents: [], opened: t, openSeq: seq,
-           messages: [], resolved: null, rev: 0 };
+           to: "", by: "", reply_to: null, askSeq: null, messages: [], resolved: null, rev: 0 };
     state.threads.set(id, th);
   }
   return th;
@@ -48,6 +49,8 @@ export function apply(state, ev) {
   if (typeof ev.seq === "number") state.seq = Math.max(state.seq, ev.seq);
   if (t != null) state.clock = state.clock == null ? t : Math.max(state.clock, t);
   const a = ev.agent && ev.agent.id ? ev.agent : null;
+  /* a person's event has agent null and `by` (older logs put it in data) */
+  const by = String(ev.by || d.by || "");
   const l = a ? lane(state, a, t, ev.seq) : null;
   if (l) { l.last = t ?? l.last; l.rev++; }
   if (l && d.repo && ev.kind !== "pr") l.repo = d.repo;
@@ -89,20 +92,30 @@ export function apply(state, ev) {
       if (l) l.ended = t;
       break;
     case "msg": {
-      if (!d.thread) break;
+      if (!d.thread || d.thread === ROOM) break;
       const th = thread(state, d.thread, t, ev.seq);
       if (!th.messages.some(m => m.seq === ev.seq && ev.seq != null)) {
-        th.messages.push({ seq: ev.seq, at: t, agent: a, by: d.by || (a ? a.login : ""), text: String(d.text || ""), reply_to: d.reply_to ?? null });
+        th.messages.push({ seq: ev.seq, at: t, agent: a, by: by || (a ? a.login : ""), text: String(d.text || ""), reply_to: d.reply_to ?? null });
         th.rev++;
       }
       break;
     }
+    case "ask": {
+      /* the question itself: the thread.open that follows carries the rest */
+      if (!d.thread || d.thread === ROOM) break;
+      const th = thread(state, d.thread, t, ev.seq);
+      Object.assign(th, { type: th.type || "ask", subject: th.subject || String(d.text || ""), to: String(d.to || th.to || ""),
+                          by: a ? a.id : by, askSeq: ev.seq, reply_to: d.reply_to ?? th.reply_to });
+      th.rev++;
+      break;
+    }
     case "thread.open": {
-      if (!d.thread) break;
+      if (!d.thread || d.thread === ROOM) break;
       const th = thread(state, d.thread, t, ev.seq);
       Object.assign(th, { type: d.type || th.type, subject: String(d.subject || th.subject), repo: d.repo || th.repo,
                           paths: arr(d.paths).length ? arr(d.paths).map(String) : th.paths,
-                          agents: arr(d.agents).length ? arr(d.agents) : th.agents, opened: t, openSeq: ev.seq, resolved: null });
+                          agents: arr(d.agents).length ? arr(d.agents) : th.agents, opened: t, openSeq: ev.seq, resolved: null,
+                          to: String(d.to || th.to || ""), by: String(d.by || th.by || ""), reply_to: d.reply_to ?? th.reply_to });
       th.rev++;
       break;
     }
@@ -117,7 +130,7 @@ export function apply(state, ev) {
       if (!d.thread) break;
       const th = thread(state, d.thread, t, ev.seq);
       th.resolved = { outcome: String(d.outcome || ""), links: arr(d.links).map(String),
-                      by: a ? a.id : (d.by || ""), person: !a, at: t, seq: ev.seq };
+                      by: a ? a.id : by, person: !a && !!by, at: t, seq: ev.seq };
       th.rev++;
       break;
     }
@@ -168,14 +181,17 @@ export function fromSnapshot(snap) {
   }
   for (const raw of arr(snap.threads)) {
     const id = pick(raw.id, raw.thread);
-    if (!id) continue;
-    const th = thread(s, id, when(pick(raw.opened, raw.opened_at, raw.at)), raw.seq ?? null);
+    if (!id || id === ROOM) continue;
+    const th = thread(s, id, when(pick(raw.opened, raw.opened_at, raw.at)), pick(raw.opened_seq, raw.seq) ?? null);
     const res = raw.resolved && typeof raw.resolved === "object" ? raw.resolved
-      : (raw.outcome || raw.state === "resolved" || raw.resolved === true) ? { outcome: raw.outcome, links: raw.links, by: raw.resolved_by, at: raw.resolved_at } : null;
+      : (raw.outcome || raw.status === "resolved" || raw.state === "resolved" || raw.resolved === true)
+        ? { outcome: raw.outcome, links: raw.links, by: raw.resolved_by, at: raw.resolved_at, seq: raw.resolved_seq } : null;
+    const resBy = res && res.by ? String(res.by) : "";
     Object.assign(th, {
       type: raw.type || "", subject: String(raw.subject || ""), repo: raw.repo || "",
       paths: arr(raw.paths).map(String), agents: arr(raw.agents),
-      resolved: res ? { outcome: String(res.outcome || ""), links: arr(res.links).map(String), by: res.by || "", person: !String(res.by || "").includes("/"), at: when(res.at), seq: res.seq ?? null } : null,
+      to: String(raw.to || ""), by: String(raw.by || ""), reply_to: raw.reply_to ?? null,
+      resolved: res ? { outcome: String(res.outcome || ""), links: arr(res.links).map(String), by: resBy, person: !!resBy && !resBy.includes("/"), at: when(res.at), seq: res.seq ?? null } : null,
     });
     for (const m of arr(raw.messages)) apply(s, m.kind ? m : { kind: "msg", seq: m.seq, at: m.at, agent: m.agent, data: { ...m.data, thread: id } });
   }
@@ -198,55 +214,29 @@ export function attachMessages(state, events) {
   return state;
 }
 
-/* --- what the floor draws ------------------------------------------------ */
+/* --- what the page draws ------------------------------------------------ */
 
 export const isLive = (l, now) => l.ended == null && (l.last == null || now == null || now - l.last < LIVE_FOR);
 
-/* Open collision threads with the shared paths now, keyed by thread id. */
-export function openCollisions(state) {
-  const out = [];
-  for (const th of state.threads.values()) {
-    if (th.type !== "collision" || th.resolved || th.agents.length < 2) continue;
-    out.push(th);
-  }
-  return out;
+/* Threads someone still has to settle: open collisions and open questions. */
+export function openThreads(state) {
+  return [...state.threads.values()].filter(th => (th.type === "collision" || th.type === "ask") && !th.resolved);
 }
 
-/* People in the order they came into the room, each with their lanes: live
-   first, then recently ended. Inside a person, a lane in an open collision
-   with someone drawn after them goes last, and with someone drawn before them
-   goes first, so the two lanes of a collision sit side by side when they can. */
-export function people(state, now) {
-  const lanes = [...state.lanes.values()].filter(l => isLive(l, now) || (l.ended ?? l.last ?? 0) > (now ?? 0) - ENDED_SHOWN_FOR);
-  const byLogin = new Map();
-  for (const l of lanes) {
-    if (!byLogin.has(l.login)) byLogin.set(l.login, []);
-    byLogin.get(l.login).push(l);
+/* Live lanes, then lanes that ended in the last 24 hours; older ones are left out. */
+export function lanesNow(state, now) {
+  const live = [], ended = [];
+  for (const l of state.lanes.values()) {
+    if (isLive(l, now)) live.push(l);
+    else if ((l.ended ?? l.last ?? 0) > (now ?? 0) - ENDED_SHOWN_FOR) ended.push(l);
   }
-  const first = ls => Math.min(...ls.map(l => l.firstSeq ?? Infinity), Infinity);
-  const anyLive = ls => ls.some(l => isLive(l, now));
-  const order = [...byLogin.entries()].sort((a, b) => (anyLive(b[1]) - anyLive(a[1])) || (first(a[1]) - first(b[1])) || a[0].localeCompare(b[0]));
-  const rank = new Map(order.map(([login], i) => [login, i]));
-  const partner = new Map();
-  for (const th of openCollisions(state)) {
-    const [x, y] = th.agents;
-    if (!partner.has(x)) partner.set(x, y);
-    if (!partner.has(y)) partner.set(y, x);
-  }
-  const pull = l => {
-    const p = partner.get(l.id);
-    const pl = p && state.lanes.get(p);
-    if (!pl || pl.login === l.login) return 0;
-    return rank.get(pl.login) > rank.get(l.login) ? 1 : -1;
-  };
-  return order.map(([login, ls]) => ({
-    login,
-    lanes: ls.sort((a, b) => (isLive(b, now) - isLive(a, now)) || (pull(a) - pull(b)) || ((a.firstSeq ?? 0) - (b.firstSeq ?? 0))),
-  }));
+  live.sort((a, b) => a.login.localeCompare(b.login) || ((a.firstSeq ?? 0) - (b.firstSeq ?? 0)) || a.id.localeCompare(b.id));
+  ended.sort((a, b) => (b.ended ?? b.last ?? 0) - (a.ended ?? a.last ?? 0));
+  return { live, ended };
 }
 
 export function threadList(state) {
   return [...state.threads.values()]
-    .filter(th => th.type || th.messages.length)
+    .filter(th => th.id !== ROOM && (th.type || th.messages.length))
     .sort((a, b) => (!!a.resolved - !!b.resolved) || ((b.opened ?? 0) - (a.opened ?? 0)));
 }
