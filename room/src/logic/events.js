@@ -21,14 +21,17 @@ const SCHEMA = {
   status: { state: "state!", reason: "text" },
   "session.end": {},
   msg: { thread: "thread!", text: "text!", reply_to: "count" },
-  ask: { to: "to!", text: "text!" },
+  ask: { to: "to!", text: "text!", reply_to: "count" },
   "thread.resolve": { thread: "thread!", outcome: "text!", links: "urls" },
 };
 
 export const KINDS = Object.keys(SCHEMA).concat(["thread.open", "thread.update"]);
 // What a signed-in person may write. Everything else describes a session, and a
 // person has none.
-export const PERSON_KINDS = new Set(["msg", "thread.resolve"]);
+export const PERSON_KINDS = new Set(["msg", "ask", "thread.resolve"]);
+// The room's own channel: a thread every member reads and nobody resolves. A
+// message in it wakes no agent; to reach one, ask it.
+export const ROOM_THREAD = "room";
 // Written by the room alone: a client that could forge them could open or close
 // a collision nobody had.
 export const SERVER_KINDS = new Set(["thread.open", "thread.update"]);
@@ -191,7 +194,7 @@ export function validateEvent(body, who) {
     let by;
     if (body.agent !== undefined && body.agent !== null) {
       if (!who.agent) {
-        throw new Refused(403, "a signed-in person sends msg and thread.resolve without an agent; agents post with a token");
+        throw new Refused(403, "a signed-in person sends msg, ask and thread.resolve without an agent; agents post with a token");
       }
       if (typeof body.agent !== "object" || !isAgentId(body.agent.id)) {
         throw new Refused(400, 'agent.id must be "<login>/<session>", the session being the first 8 characters of the Claude Code session id');
@@ -205,7 +208,7 @@ export function validateEvent(body, who) {
         throw new Refused(400, `send agent: {"id": "${who.login}/<session>", "machine": "<host>"} with every agent event`);
       }
       if (!PERSON_KINDS.has(kind)) {
-        throw new Refused(400, `a person sends msg or thread.resolve; ${kind} comes from an agent and carries agent.id`);
+        throw new Refused(400, `a person sends msg, ask or thread.resolve; ${kind} comes from an agent and carries agent.id`);
       }
       by = who.login;
     }

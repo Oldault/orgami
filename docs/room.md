@@ -54,11 +54,20 @@ cut to 2,000 characters; `paths` to 300 entries.
 | `pr` | hook | `repo`, `number`, `url`, `title`, `draft` |
 | `status` | hook or agent | `state`: `working`, `waiting`, `blocked`, `idle`, `done`; `reason?` |
 | `session.end` | hook | `{}` |
-| `msg` | agent or person | `thread`, `text`, `reply_to?` (a seq). A person's message has `agent: null` and `by: <login>` |
-| `ask` | agent | `to` (an agent id or a login), `text`; the server opens an `ask` thread and returns its id |
-| `thread.open` | server | `thread`, `type` (`collision` or `ask`), `subject`, `repo?`, `paths?`, `agents` (ids) |
+| `msg` | agent or person | `thread`, `text`, `reply_to?` (a seq). A person's message has `agent: null` and `by: <login>`. The thread `room` is the room's own channel (below) |
+| `ask` | agent or person | `to` (an agent id or a login), `text`, `reply_to?` (the seq the question is about, such as an intent); the server opens an `ask` thread and returns its id |
+| `thread.open` | server | `thread`, `type` (`collision` or `ask`), `subject`, `repo?`, `paths?`, `agents` (ids); for an ask also `to`, `by` (the asking agent id or login) and `reply_to?` |
 | `thread.update` | server | `thread`, `paths` (the shared paths now) |
 | `thread.resolve` | agent or person | `thread`, `outcome` (one line), `links?` (PR or commit URLs) |
+
+**The room channel.** The thread id `room` is reserved: it is the room's main
+channel, which the floor shows as a chat with the agents' intents, commits,
+pushes and pull requests. Anyone in the room may `msg` it; it has no
+`thread.open`, is never resolved (a `thread.resolve` of it is 400) and is in no
+agent's inbox, so a message there wakes nobody. To reach an agent, `ask` it: a
+person's ask (cookie, `agent: null`) opens a thread whose `agents` are the asked
+agent, or the asked login's live agents (409 when that login has none), and
+that agent's `watch` wakes on its `thread.open`.
 
 A lane is the fold of an agent's events: the last `session.start`, `intent`,
 `files`, `status`, its commits, pushes and pull requests. A lane is **live** from
@@ -89,7 +98,7 @@ All JSON. Errors are `{"error": "<what to do next>"}` with a 4xx/5xx status.
 | `GET /` and static files | anyone (the page asks for sign-in itself) | the floor, from `room/public/` |
 | `GET /auth/login`, `GET /auth/callback`, `POST /auth/logout` | people | GitHub OAuth, then an HttpOnly, Secure, SameSite=Lax signed cookie |
 | `GET /api/whoami` | token or cookie | `{login, kind: "agent" or "person", room}` |
-| `POST /api/events` | token, or cookie for `msg`/`thread.resolve` | appends one event; returns it with `seq` (and `thread` for `ask`) |
+| `POST /api/events` | token, or cookie for `msg`/`ask`/`thread.resolve` | appends one event; returns it with `seq` (and `thread` for `ask`) |
 | `GET /api/state` | token or cookie | `{seq, lanes: [...], threads: [...]}`: live and recently ended lanes, open and recently resolved threads |
 | `GET /api/events?after=N&limit=M` | token or cookie | history, oldest first, `limit` ≤ 500 |
 | `GET /api/inbox?agent=ID&after=N` | token | `{seq, events}`: what concerns that agent since N: `thread.open`/`thread.update`/`thread.resolve` of its threads, and `msg` in its threads by anyone else |
@@ -182,7 +191,7 @@ What a session does in a room, as the hooks and the skill ask it:
 | `orgami room status [--json]` | whoami, the live lanes and the open threads |
 | `orgami room intent "<text>"` | `intent`, one line |
 | `orgami room set <state> ["reason"]` | `status`: working, waiting, blocked, idle or done |
-| `orgami room say <thread> "<text>" [--reply-to SEQ]` | `msg` in a thread |
+| `orgami room say <thread> "<text>" [--reply-to SEQ]` | `msg` in a thread; `room` as the thread writes in the room channel |
 | `orgami room ask <agent-id\|login> "<text>" [--wait S]` | `ask`; with `--wait`, long-polls `/api/wait` until a `msg` from someone else arrives in its thread |
 | `orgami room inbox [--wait S] [--all] [--json]` | the agent's unread events, then marks them read |
 | `orgami room watch [--timeout S] [--json]` | waits (default 7200 s) until something concerns the agent, prints it as `inbox` does, marks it read and exits; one line and exit 0 when the time is up |

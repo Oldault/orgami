@@ -209,6 +209,24 @@ r=$(call alice GET "/api/inbox?agent=$A&after=0")
 [[ $(body "$r" | jq -r --arg t "$ask_thread" '[.events[] | select(.kind == "thread.open" and .data.thread == $t) | .data.type] | first') == ask ]] || die "the ask should reach A's inbox: $(body "$r")"
 ok "an ask to alice opens thread $ask_thread and reaches alice's live agent"
 
+# ---- a person writes in the room and asks an agent -------------------------
+
+cpost() { curl -s -H "cookie: $set_cookie" -H "origin: $base" -H 'content-type: application/json' --data "$1" "$base/api/events"; }
+cpost_code() { curl -s -o /dev/null -w '%{http_code}' -H "cookie: $set_cookie" -H "origin: $base" -H 'content-type: application/json' --data "$1" "$base/api/events"; }
+before=$(body "$(call alice GET /api/state)" | jq .seq)
+r=$(cpost '{"kind":"msg","data":{"thread":"room","text":"Standup in five."}}')
+[[ $(jq -r '"\(.agent) \(.by) \(.data.thread)"' <<<"$r") == "null bob room" ]] || die "a person's room message: $r"
+[[ $(cpost_code '{"kind":"thread.resolve","data":{"thread":"room","outcome":"x"}}') == 400 ]] || die "the room channel must not resolve"
+r=$(cpost "{\"kind\":\"ask\",\"data\":{\"to\":\"$A\",\"text\":\"Is runtime.ts safe to rebase on?\",\"reply_to\":$before}}")
+person_ask=$(jq -r .thread <<<"$r")
+[[ $person_ask == t* && $(jq -r '"\(.agent) \(.by)"' <<<"$r") == "null bob" ]] || die "a person's ask: $r"
+r=$(body "$(call alice GET "/api/inbox?agent=$A&after=$before")")
+[[ $(jq -r --arg t "$person_ask" '[.events[] | select(.kind == "thread.open" and .data.thread == $t) | "\(.data.by) \(.data.reply_to) \(.data.agents | join(","))"] | first' <<<"$r") == "bob $before $A" ]] \
+  || die "a person's ask should reach A's inbox, by bob, about seq $before: $r"
+[[ $(jq '[.events[] | select(.data.thread == "room")] | length' <<<"$r") == 0 ]] || die "a room message must wake no agent: $r"
+[[ $(cpost_code '{"kind":"ask","data":{"to":"carol","text":"?"}}') == 404 ]] || die "an ask to a non-member should be 404"
+ok "a person writes in the room (no agent woken), asks agent A in thread $person_ask, and the room channel never resolves"
+
 # ---- settled -------------------------------------------------------------
 
 r=$(post bob "{\"kind\":\"thread.resolve\",\"agent\":{\"id\":\"$B\"},\"data\":{\"thread\":\"$thread\",\"outcome\":\"Alice pushes runtime.ts first; Bob rebases after\",\"links\":[\"https://github.com/acme/mileszone/pull/12\"]}}")

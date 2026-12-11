@@ -91,7 +91,7 @@ def room_last_seq($d): ([.[]? | .seq? | numbers] | max) // $d;
 def room_event_view:
   {seq, at, kind, thread: room_thread_of, by: room_who,
    type: .data.type, paths: .data.paths, agents: .data.agents, links: .data.links,
-   reply_to: .data.reply_to, to: .data.to,
+   reply_to: .data.reply_to, to: .data.to, asked_by: (if .kind == "thread.open" then .data.by else null end),
    quoted: ({text: .data.text, subject: .data.subject, outcome: .data.outcome}
             | with_entries(select(.value != null)))}
   | with_entries(select(.value != null));
@@ -101,6 +101,7 @@ def room_event_text:
   | "#\(.seq) \(room_clock) "
   + if .kind == "thread.open" then
       "thread \($t) opened (\(.data.type // "?" | room_flat)) with \(.data.agents | room_strs | map(room_flat) | join(", "))"
+      + (if .data.type == "ask" and (.data.by | type) == "string" then ", asked by \(.data.by | room_flat)" else "" end)
       + (if (.data.paths | room_strs | length) > 0 then " — \(.data.paths | room_strs | room_paths_short)" else "" end)
       + (if .data.subject then "\n" + (.data.subject | room_quote_lines) else "" end)
     elif .kind == "thread.update" then

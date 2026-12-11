@@ -7,7 +7,7 @@
 
 import { DurableObject } from "cloudflare:workers";
 import { fail, json, readJson } from "./http.js";
-import { validateEvent, agentOwnedBy, isAgentId, isoSeconds, cut } from "./logic/events.js";
+import { validateEvent, agentOwnedBy, isAgentId, isoSeconds, cut, ROOM_THREAD } from "./logic/events.js";
 import { foldLane, isLive, recentLanes, LIVE_MS, RECENT_MS } from "./logic/lanes.js";
 import { compileHot, planCollisions, DEFAULT_HOT } from "./logic/collisions.js";
 import { selectInbox, inboxCursor, INBOX_KINDS } from "./logic/inbox.js";
@@ -196,18 +196,20 @@ export class Room extends DurableObject {
     const d = draft.data;
 
     let thread = null;
-    if (draft.kind === "msg" || draft.kind === "thread.resolve") {
+    if (d.thread === ROOM_THREAD) {
+      if (draft.kind === "thread.resolve") return fail(400, "the room's own channel is never resolved: resolve a thread from /api/state");
+    } else if (draft.kind === "msg" || draft.kind === "thread.resolve") {
       thread = this.thread(d.thread);
       if (!thread) return fail(404, `no thread ${d.thread} in this room: read /api/state for the open ones`);
       if (draft.kind === "thread.resolve" && thread.status !== "open") {
         return fail(409, `thread ${d.thread} is already resolved (${thread.outcome}): nothing to do, or say more with a msg`);
       }
-      if (d.reply_to !== undefined && d.reply_to > this.head) return fail(400, `reply_to ${d.reply_to} is past the last event (${this.head}): send the seq of the message you answer`);
     }
+    if (d.reply_to !== undefined && d.reply_to > this.head) return fail(400, `reply_to ${d.reply_to} is past the last event (${this.head}): send the seq of the message you answer`);
 
     let askAgents = null;
     if (draft.kind === "ask") {
-      askAgents = this.askTargets(draft.agent.id, d.to, now);
+      askAgents = this.askTargets(draft.agent?.id ?? null, d.to, now);
       if (askAgents instanceof Response) return askAgents;
     }
 
@@ -226,7 +228,8 @@ export class Room extends DurableObject {
     if (draft.agent) this.fold(event);
 
     if (draft.kind === "ask") {
-      const lane = this.lane(draft.agent.id);
+      // A person's question is about the asked agent's work: its repo names it.
+      const lane = this.lane(draft.agent?.id ?? askAgents[0]);
       published.push(this.openThread({
         id: d.thread,
         type: "ask",
@@ -235,7 +238,8 @@ export class Room extends DurableObject {
         paths: [],
         agents: askAgents,
         to: d.to,
-        by: draft.agent.id,
+        by: draft.agent?.id ?? draft.by,
+        reply_to: d.reply_to,
       }, now));
     }
     if (draft.kind === "thread.resolve") {
@@ -257,12 +261,14 @@ export class Room extends DurableObject {
   }
 
   // An ask to an agent id goes to that agent; an ask to a login goes to that
-  // person's live agents now, and the person sees it on the floor.
+  // person's live agents now, and the person sees it on the floor. `from` is
+  // the asking agent, or null for a person, who is in no thread's agents and
+  // reads it on the floor.
   askTargets(from, to, now) {
     if (isAgentId(to)) {
       const row = this.rows("SELECT id FROM lanes WHERE lower(id) = lower(?)", to)[0];
       if (!row) return fail(404, `no agent ${to} in this room: read /api/state for the lanes`);
-      return [...new Set([from, row.id])];
+      return [...new Set([from, row.id].filter(Boolean))];
     }
     const login = this.members.length ? memberLogin(this.members, to) : to;
     if (!login) return fail(404, `${to} is not a member of this room: ask an agent id from /api/state, or a login in ROOM_MEMBERS`);
@@ -271,7 +277,8 @@ export class Room extends DurableObject {
       .filter((l) => isLive(l, now) && l.id !== from)
       .map((l) => l.id)
       .sort();
-    return [from, ...theirs];
+    if (!from && !theirs.length) return fail(409, `${login} has no live agent to ask: write in the room instead, or ask an agent id from /api/state`);
+    return from ? [from, ...theirs] : theirs;
   }
 
   rateLimit(actor, now) {
@@ -345,6 +352,8 @@ export class Room extends DurableObject {
     if (spec.type === "collision") data.paths = spec.paths;
     data.agents = spec.agents;
     if (spec.to) data.to = spec.to;
+    if (spec.by && spec.type === "ask") data.by = spec.by;
+    if (spec.reply_to) data.reply_to = spec.reply_to;
     const event = this.insert({ kind: "thread.open", agent: null, data }, now);
     const t = {
       id: spec.id,
@@ -354,6 +363,7 @@ export class Room extends DurableObject {
       paths: spec.paths ?? [],
       agents: spec.agents,
       ...(spec.to ? { to: spec.to, by: spec.by } : {}),
+      ...(spec.reply_to ? { reply_to: spec.reply_to } : {}),
       status: "open",
       opened_seq: event.seq,
       opened_at: event.at,

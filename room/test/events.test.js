@@ -81,13 +81,23 @@ test("unknown kinds and non-objects are refused with what to send", () => {
   assert.equal(validateEvent({ kind: "intent", agent: me, data: [1] }, AGENT).status, 400);
 });
 
-test("a person sends msg and thread.resolve only, as by: login", () => {
+test("a person sends msg, ask and thread.resolve only, as by: login", () => {
   const ok = validateEvent({ kind: "msg", data: { thread: "t1", text: "you go first" } }, PERSON);
   assert.deepEqual(ok.event, { kind: "msg", agent: null, data: { thread: "t1", text: "you go first" }, by: "alice" });
   const r = validateEvent({ kind: "files", data: { repo: "r", paths: [] } }, PERSON);
   assert.equal(r.status, 400);
   const asAgent = validateEvent({ kind: "msg", agent: { id: "alice/1" }, data: { thread: "t1", text: "x" } }, PERSON);
   assert.equal(asAgent.status, 403);
+});
+
+test("a person may ask, about a seq, as by: login", () => {
+  const ok = validateEvent({ kind: "ask", data: { to: "bob/2", text: "rebase now?", reply_to: 7 } }, PERSON);
+  assert.deepEqual(ok.event, { kind: "ask", agent: null, data: { to: "bob/2", text: "rebase now?", reply_to: 7 }, by: "alice" });
+  assert.equal(validateEvent({ kind: "intent", data: { text: "x" } }, PERSON).status, 400);
+});
+
+test("the room channel is a thread id like any other to validation", () => {
+  assert.ok(validateEvent({ kind: "msg", data: { thread: "room", text: "standup in five" } }, PERSON).event);
 });
 
 test("a token without agent is told to send one", () => {
