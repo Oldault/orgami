@@ -155,5 +155,24 @@ orgami env ORGAMI_COMPANY=solo "$root/bin/orgami" scan
 check "a personal account set up as an org" "$rc" 1
 has "is refused, naming --include" "$err" "nextrie is a personal account, and solo is set up as an organization"
 
+# --- scan: each included repo read on its own -----------------------------------
+orgami env ORGAMI_COMPANY=mz "$root/bin/orgami" scan --jobs 2
+check "scan for a personal account" "$rc" 0
+check "one repos/ read per included repo, no list" \
+  "$(calls | awk -F'\t' '$2 ~ /^api / {print $2}' | sed 's/ --jq.*//' | sort -u | tr '\n' ' ')" \
+  "api repos/nextrie/a api repos/nextrie/b api repos/nextrie/c api repos/nextrie/d api repos/nextrie/e api repos/nextrie/f api repos/nextrie/g "
+check "the listing has the org list's shape" \
+  "$(jq -c '[.[0] | keys[]]' "$home/mz/cache/repos/list.json")" \
+  '["archived","default_branch","description","fork","html_url","language","name","open_issues_count","private","pushed_at","size","topics"]'
+check "the readable ones are mapped" \
+  "$(jq -c '[.nodes[] | select(.kind == "repo") | .name] | sort' "$home/mz/map/graph.json")" '["a","b","c","d","e","f"]'
+has "the hidden one is named" "$err" "could not read nextrie/g"
+has "with the account it read as" "$err" "orgami reads GitHub as Oldault (gh_user)"
+printf '%s\n' a b c d e f g >"$stub/hidden"
+orgami env ORGAMI_COMPANY=mz "$root/bin/orgami" scan --jobs 2
+check "nothing readable stops the scan" "$rc" 1
+has "and says which account could not" "$err" "GitHub shows none of the repositories mz includes"
+printf '%s\n' g >"$stub/hidden"
+
 [[ $fail == 0 ]] || exit 1
 echo "personal-owner: include only, repos read one by one, repo: searches in fives, org: unchanged, doctor names the account"

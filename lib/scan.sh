@@ -630,6 +630,41 @@ scan_depth_edges() {
   depth_merge_graph
 }
 
+# What the scan keeps of each repository GitHub lists — the same fields whether
+# they come from an organization's list or one repository at a time.
+SCAN_LIST_FIELDS='{name, description, language, archived, private, fork,
+                  pushed_at, default_branch, topics, html_url,
+                  size, open_issues_count}'
+
+# scan_list_included <out> — a personal account's repo list, built from its
+# include list. users/<login>/repos holds only the repositories the login owns
+# and shows, not a private one the token reaches as a collaborator, and every
+# other repository the person has would be in it besides. So each included
+# repository is read on its own, into the shape the organization list has. One
+# the token cannot read is named and left out, and the rest are mapped; none at
+# all is a death that says which account was asking.
+scan_list_included() {
+  local out=$1 incl r e="$SCAN_TMP/repo.err" st why n=0
+  incl=$(owner_include)
+  : >"$out.nd"
+  while IFS= read -r r; do
+    st=0
+    run_with_timeout 30 gh api "repos/$ORG/$r" --jq "$SCAN_LIST_FIELDS" </dev/null >>"$out.nd" 2>"$e" || st=$?
+    if ((st == 0)); then
+      n=$((n + 1))
+      continue
+    fi
+    why=$(grep -v '^[[:space:]]*$' "$e" | head -1 || true)
+    ((st == 124)) && why="no answer within 30 s"
+    gh_auth_die "$why"
+    log "could not read $ORG/$r (${why#gh: }), so it is not mapped — $(gh_user_hint)"
+  done < <(jq -r '.[]' <<<"$incl")
+  ((n > 0)) ||
+    die "GitHub shows none of the repositories $COMPANY includes ($(jq -r --arg o "$ORG" 'map($o + "/" + .) | join(", ")' <<<"$incl")) — $(gh_user_hint)"
+  jq -s '.' "$out.nd" >"$out"
+  rm -f "$out.nd"
+}
+
 # Writes <file> from <tmp> only when jq agrees it is <test>, so a failed run
 # never leaves a file the next one parses. The copy is staged beside <file>
 # because the temp dir may be another file system, where mv is not atomic.
@@ -671,10 +706,10 @@ cmd_scan() {
 
   local repos="$DIR/cache/repos/list.json" err="$SCAN_TMP/gh.err"
   log "listing repos in $ORG"
-  if ! gh api "orgs/$ORG/repos?per_page=100&type=all" --paginate \
-    --jq '[.[] | {name, description, language, archived, private, fork,
-                  pushed_at, default_branch, topics, html_url,
-                  size, open_issues_count}]' 2>"$err" |
+  if owner_is_user; then
+    scan_list_included "$SCAN_TMP/list.json"
+  elif ! gh api "orgs/$ORG/repos?per_page=100&type=all" --paginate \
+    --jq "[.[] | $SCAN_LIST_FIELDS]" 2>"$err" |
     jq -s 'add // []' >"$SCAN_TMP/list.json"; then
     # A rejected token, a 404 and a dropped network each have their own next
     # step; only the 404 is about the org in config.json.
@@ -694,6 +729,9 @@ cmd_scan() {
   local excl incl bad
   excl=$(jq -c '.exclude // [] | if type == "array" then . else [.] end' "$DIR/config.json")
   incl=$(jq -c '.include // [] | if type == "array" then . else [.] end' "$DIR/config.json")
+  # A personal account's list is its include list already, read under the
+  # names GitHub answered with: a renamed repository is still the one asked for.
+  if owner_is_user; then incl=$(jq -c 'map(.name)' "$repos"); fi
   source "$ROOT/lib/init.sh"
   bad=$(exclude_bad "$excl")
   [[ -z $bad ]] ||
