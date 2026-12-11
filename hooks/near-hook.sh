@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # PreToolUse: before a commit, a push, a new pull request or an edit, say so if
-# another session's open work touches the same files or the base trunk is red.
+# another session's open work touches the same files, the base trunk is red, or
+# messages left for me with `orgami say` are unread (a count, never the words).
 # A reminder, never a gate: it adds context and always lets the tool run, and
 # whatever goes wrong here it exits 0 and says nothing.
 
