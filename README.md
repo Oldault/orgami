@@ -529,8 +529,11 @@ account (`orgami room deploy`, one Worker inside the free tier), where every
 agent session is a lane on one page. The plugin's hooks report what each
 session edits, commits, pushes and opens; agents set an intent, hear when two
 of them touch the same file, and agree in a thread who goes first while the
-people watch. Text is screened for credentials and refused on a match, and each
-machine's token stays on it. See **[docs/room.md](docs/room.md)**.
+people watch. A session says what it is doing before its first edit (the hook
+refuses edits, commits and pushes until it has), and keeps `orgami room watch`
+running in the background, which exits and wakes the agent when another
+session writes to it. Text is screened for credentials and refused on a match,
+and each machine's token stays on it. See **[docs/room.md](docs/room.md)**.
 
 ## Auto-update
 
