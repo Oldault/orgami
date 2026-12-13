@@ -6,3 +6,9 @@
 /s2-*.png
 /v2-*.png
 __pycache__/
+
+# Demo takes are rebuilt from the scripts beside them (docs/demos/*.tape,
+# *.mjs, reel.sh). A take the site actually serves is copied up into docs/,
+# as docs/demo.mp4 is; the working takes would only bloat the history.
+/docs/demos/**/*.mp4
+/docs/demos/**/*.png
