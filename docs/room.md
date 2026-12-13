@@ -241,8 +241,18 @@ ten minutes. A commit is sent once, only when HEAD is under five minutes old,
 and a push only when the upstream holds HEAD, since PostToolUse also fires for
 commands that failed.
 
+**Which checkout.** A session often starts in one checkout and works in a
+worktree beside it, by absolute path, and Claude Code moves the shell back to
+where the session started whenever a command leaves the project. So the hook's
+`cwd` is not where the work is. An edit names its checkout by the file; a
+commit, push or pull request by a leading `cd <dir>` or a `git -C <dir>`, else
+the shell's own directory. The turn's end and the session's end name none, and
+use the checkout the session last worked in. Any other shell command leaves
+that record alone. `repo`, `branch`, `paths` and the commits all come from
+that checkout.
+
 **The declare gate.** Until this session has sent an intent, the PreToolUse
-hook denies an edit of a file inside the checkout, and a Bash command that runs
+hook denies an edit of a file inside a checkout of the organization, and a Bash command that runs
 `git commit`, `git push` or `gh pr create`, with:
 
 ```json

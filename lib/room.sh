@@ -77,6 +77,45 @@ room_slug() {
   printf '%s/%s\n' "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"
 }
 
+# room_work_dir <cwd> <file> <command> — the directory a tool call works in,
+# or nothing when the call names none. A session starts in one checkout and
+# often edits another (a worktree beside it, by absolute path), and Claude
+# Code moves the shell back to the start whenever a command leaves the
+# project, so the hook's cwd is where the session began, not where it works.
+# The edited file says where; for a shell command, a leading `cd <dir>` and a
+# `git -C <dir>` do. A file not written yet is placed by its nearest existing
+# parent.
+room_work_dir() {
+  local cwd=$1 file=$2 cmd=$3 d="" c="" g=""
+  local q="(\"[^\"]+\"|'[^']+'|[^[:space:];&|()]+)"
+  local re_cd="^[[:space:]]*cd[[:space:]]+$q"
+  local re_git="(^|[;&|([:space:]])git[[:space:]]+-C[[:space:]]+$q"
+  if [[ -n $file ]]; then
+    [[ $file == /* ]] || file=$cwd/$file
+    d=$(dirname -- "$file")
+    while [[ ! -d $d && $d != / ]]; do d=$(dirname -- "$d"); done
+  elif [[ -n $cmd ]]; then
+    [[ $cmd =~ $re_cd ]] && c=$(_room_unquote "${BASH_REMATCH[1]}")
+    [[ $cmd =~ $re_git ]] && g=$(_room_unquote "${BASH_REMATCH[2]}")
+    # `cd a && git -C b commit` works in a/b: -C is relative to the cd.
+    [[ -z $c ]] || { [[ $c == /* ]] && d=$c || d=$cwd/$c; }
+    [[ -z $g ]] || { [[ $g == /* ]] && d=$g || d=${d:-$cwd}/$g; }
+  fi
+  [[ -n $d && -d $d ]] || return 0
+  printf '%s\n' "$d"
+}
+
+# _room_unquote <word> — one shell word as the shell would pass it, for the
+# shapes an agent writes a path in: quoted, or starting with ~.
+_room_unquote() {
+  local v=$1
+  [[ $v == \"*\" || $v == \'*\' ]] && v=${v:1:${#v}-2}
+  # A literal ~ to expand, which is why it is quoted here.
+  # shellcheck disable=SC2088
+  [[ $v == "~" || $v == "~/"* ]] && v=$HOME${v:1}
+  printf '%s\n' "$v"
+}
+
 # room_has_credential <company dir> — a stored token, or the development
 # stand-in (ORGAMI_ROOM_DEV_LOGIN, honoured only for a room on this machine).
 room_has_credential() {
@@ -1205,11 +1244,13 @@ _room_hook_refresh() {
   rm -f "$out"
 }
 
-# _room_hook_worker <event> <input file> [kinds] — the half of every hook that
-# talks to the room, started detached by hooks/room-hook.sh so no session
-# waits for it. ORGAMI_COMPANY names the company the hook picked.
+# _room_hook_worker <event> <input file> [kinds] [top] — the half of every hook
+# that talks to the room, started detached by hooks/room-hook.sh so no session
+# waits for it. ORGAMI_COMPANY names the company the hook picked, and <top>
+# the checkout the call works in, which the hook alone can tell from the cwd
+# (room_work_dir); without it, the cwd's.
 _room_hook_worker() {
-  local event=$1 in=$2 kinds=${3:-} input session sid cwd top slug repo branch agent login k
+  local event=$1 in=$2 kinds=${3:-} top=${4:-} input session sid cwd slug repo branch agent login k
   input=$(cat "$in" 2>/dev/null) || input=""
   rm -f "$in"
   [[ -n $input ]] || return 0
@@ -1219,7 +1260,7 @@ _room_hook_worker() {
   sid=$(room_sid "$session") || return 0
   cwd=$(jq -r '.cwd // empty | strings' <<<"$input")
   [[ -d $cwd ]] || return 0
-  top=$(git -C "$cwd" rev-parse --show-toplevel 2>/dev/null) || return 0
+  [[ -n $top && -d $top ]] || top=$(git -C "$cwd" rev-parse --show-toplevel 2>/dev/null) || return 0
   slug=$(room_slug "$top") || return 0
   repo=${slug#*/}
   branch=$(git -C "$top" symbolic-ref -q --short HEAD 2>/dev/null) || branch=""

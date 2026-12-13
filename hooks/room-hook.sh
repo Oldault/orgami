@@ -62,7 +62,7 @@ command -v jq >/dev/null 2>&1 || exit 0
 
 # Fields apart by the unit separator, not a tab: a tab is whitespace to read,
 # and two in a row (an empty field) would collapse into one.
-IFS=$'\x1f' read -r event session cwd tool file kinds subagent < <(jq -r '
+IFS=$'\x1f' read -r event session cwd tool file kinds subagent command < <(jq -r '
   def kinds:
     (.tool_input.command // "" | strings) as $c
     | [ (if $c | test("(^|[;&|(\\s])git(\\s+-[Cc]\\s+\\S+)*\\s+commit(\\s|$)") then "commit" else empty end),
@@ -72,26 +72,45 @@ IFS=$'\x1f' read -r event session cwd tool file kinds subagent < <(jq -r '
   [(.hook_event_name // ""), (.session_id // ""), (.cwd // ""), (.tool_name // ""),
    (.tool_input.file_path // .tool_input.notebook_path // ""),
    (if .tool_name == "Bash" then kinds else "" end),
-   (.agent_id // "")]
+   (.agent_id // ""),
+   (if .tool_name == "Bash" then (.tool_input.command // "" | strings) else "" end)]
   | map(tostring | gsub("[\n\u001f]"; " ")) | join("\u001f")' <<<"$input" 2>/dev/null) || exit 0
 
-# Before a shell command, only a commit, a push or a pull request is the
-# room's business, and this runs before every command the session starts.
-[[ $event == PreToolUse && $tool == Bash && -z $kinds ]] && exit 0
+# Of a shell command, only a commit, a push or a pull request is the room's
+# business, and this runs before and after every command the session starts.
+# Any other says nothing about where the session works either: a `cd` back to
+# the start checkout must not move the session's record of it.
+[[ $tool == Bash && -z $kinds ]] && exit 0
 
 sid=$(room_sid "$session") || exit 0
 [[ -n $cwd && -d $cwd ]] || cwd=${CLAUDE_PROJECT_DIR:-}
 [[ -n $cwd && -d $cwd ]] || exit 0
-slug=$(room_slug "$cwd") || exit 0
+# The checkout this call works in, which is not always the one the session
+# started in (room_work_dir): an edit and a commit, push or pull request name
+# theirs. A file in no repository is nothing the room tracks.
+work="" prefix=""
+case $tool in
+  Edit | Write | MultiEdit | NotebookEdit) [[ -z $file ]] || work=$(room_work_dir "$cwd" "$file" "") ;;
+  Bash) [[ -z $kinds ]] || work=$(room_work_dir "$cwd" "" "$command") ;;
+esac
+{ read -r top && read -r prefix; } < <(git -C "${work:-$cwd}" rev-parse --show-toplevel --show-prefix 2>/dev/null) || exit 0
+[[ -n $top ]] || exit 0
+slug=$(room_slug "$top") || exit 0
 pick=$(room_pick "${slug%%/*}") || exit 0
 company=${pick%%$'\t'*}
 url=${pick#*$'\t'}
 d=$home/$company
 cache=$(room_cache "$d") || exit 0
-top=$(git -C "$cwd" rev-parse --show-toplevel 2>/dev/null) || exit 0
 
-# Which checkout each session works in, by when it was last heard from: how a
-# command an agent runs without a session id in its environment finds its own.
+# Which checkout each session works in, by when it was last heard from. A call
+# that names none (the turn's end, the session's end, any other command) is
+# about the one the session last worked in, not the one it started in: that
+# is where the pending files are. A new session starts over, and a commit or
+# push with no `cd` or `-C` ran in the shell's own directory, the hook's cwd.
+if [[ -z $work && $tool != Bash && $event != SessionStart ]]; then
+  saved=$(cat "$cache/sessions/$sid.top" 2>/dev/null) || saved=""
+  [[ -n $saved && -d $saved ]] && top=$saved
+fi
 printf '%s\n' "$top" >"$cache/sessions/$sid.top" 2>/dev/null || true
 
 ORGAMI=$here/bin/orgami
@@ -105,7 +124,7 @@ spawn() {
   local f
   f=$(umask 077 && mktemp "$cache/.in.XXXXXX") || return 0
   printf '%s' "$input" >"$f"
-  room_detach "$wlog" env ORGAMI_COMPANY="$company" "$ORGAMI" room _hook "$1" "$f" "${2:-}"
+  room_detach "$wlog" env ORGAMI_COMPANY="$company" "$ORGAMI" room _hook "$1" "$f" "${2:-}" "$top"
 }
 
 now=${EPOCHSECONDS:-$(date +%s)}
@@ -198,11 +217,13 @@ case $event in
   PreToolUse)
     case $tool in
       Edit | Write | MultiEdit | NotebookEdit)
-        [[ -n $file ]] || exit 0
+        # A file in no checkout of the organization (a scratch file, the
+        # agent's own memory) left above: nothing to declare.
+        [[ -n $work ]] || exit 0
         [[ $file == /* ]] || file=$cwd/$file
-        # A file outside the checkout (a scratch file, the agent's own
-        # memory) is nothing the room tracks, so nothing to declare.
-        [[ $file == "$top"/* ]] || exit 0
+        # Relative to the root of the checkout the file is in, through git's
+        # own prefix, so a symlinked path still matches what threads list.
+        rel=$prefix${file#"$work"/}
         ;;
       Bash) ;;
       *) exit 0 ;;
@@ -213,7 +234,6 @@ case $event in
       exit 0
     fi
     [[ $tool != Bash ]] || exit 0
-    rel=${file#"$top"/}
     [[ -f $cache/inbox-$sid.json ]] || exit 0
     seen=$(cat "$cache/seen.json" 2>/dev/null) || seen=""
     jq -e 'type == "object"' <<<"$seen" >/dev/null 2>&1 || seen='{}'

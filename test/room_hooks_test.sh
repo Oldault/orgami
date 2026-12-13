@@ -21,6 +21,9 @@
 #   - before an edit, an unread collision thread listing the file is named
 #     with the other agent, once per thread per 10 minutes, from the local
 #     cache only, and not once the inbox was read;
+#   - a session that started in one checkout and works in a worktree beside
+#     it (by absolute path, `cd <wt> &&`, `git -C <wt>`) is reported from the
+#     worktree: its files, its branch, its commits, its gate;
 #   - the token is never in a process argument or a log.
 #
 # Network-free: curl and gh are stubs; the origin is named, never reached.
@@ -461,6 +464,57 @@ wait_for '"kind":"session.end"' || true
 settle
 check "end: session.end" "$(bodies session.end | jq -c '{id: .agent.id, data}')" '{"id":"alice/c3c3c3c3","data":{}}'
 check "end: the session's local state gone" "$(find "$tmp/orgami/acme/cache/room/sessions" -name 'c3c3c3c3.*' | wc -l | tr -d ' ')" 0
+
+# --- a session that works in a worktree beside the checkout it started in --------------------------------
+
+# The hook's cwd stays the start checkout (Claude Code moves the shell back to
+# it); the edits and the commits name the worktree. The lane follows them.
+S4=d4d4d4d4-aaaa-bbbb-cccc-000000000004
+WT=$tmp/shop-wt
+git -C "$SHOP" worktree add -q -b feat/tick "$WT"
+run_hook "$(edit PreToolUse "$S4" "$WT/src/runtime.ts")"
+has "worktree: the gate asks there too" "$(deny)" "orgami room intent"
+: >"$D/sessions/d4d4d4d4.intent"
+echo 'export const tick = 3' >"$WT/src/runtime.ts"
+: >"$CURL_LOG"
+run_hook "$(edit PostToolUse "$S4" "$WT/src/runtime.ts")"
+wait_for '"kind":"files"' || true
+settle
+check "worktree: the files are the worktree's, on its branch" "$(bodies files | jq -c .data)" \
+  '{"repo":"shop","branch":"feat/tick","paths":["src/runtime.ts"]}'
+check "worktree: the session's checkout is the worktree" "$(cat "$D/sessions/d4d4d4d4.top")" "$WT"
+run_hook "$(bash_ev "$S4" 'cd .. && ls')"
+check "worktree: any other command does not move it back" "$(cat "$D/sessions/d4d4d4d4.top")" "$WT"
+mkdir -p "$WT/src/deep"
+run_hook "$(edit PostToolUse "$S4" "$WT/src/deep/new.ts")"
+echo 'x' >"$WT/src/deep/new.ts"
+run_hook "$(ev Stop "$S4")"
+wait_for '"kind":"status"' || true
+settle
+check "worktree: the turn's end sends the worktree's pending set" "$(bodies files | tail -1 | jq -c .data)" \
+  '{"repo":"shop","branch":"feat/tick","paths":["src/deep/new.ts","src/runtime.ts"]}'
+
+git -C "$WT" add -A
+git -C "$WT" commit -q -m "tick three on the branch"
+: >"$CURL_LOG"
+run_hook "$(bash_ev "$S4" "cd $WT && git add -A && git commit -m 'tick three on the branch'")"
+wait_for '"kind":"commit"' || true
+settle
+check "worktree: a commit after cd, on the worktree's branch" "$(bodies commit | jq -c '.data | [.branch, .sha]')" \
+  "[\"feat/tick\",\"$(git -C "$WT" rev-parse HEAD)\"]"
+echo 'y' >"$WT/y.txt"
+git -C "$WT" add -A
+git -C "$WT" commit -q -m "y"
+: >"$CURL_LOG"
+run_hook "$(bash_ev "$S4" "git -C '$WT' commit -am y")"
+wait_for '"kind":"commit"' || true
+settle
+check "worktree: a commit through git -C, quoted" "$(bodies commit | jq -r .data.sha)" "$(git -C "$WT" rev-parse HEAD)"
+run_hook "$(edit PreToolUse "$S4" "$tmp/scratch/notes.md")"
+check "worktree: a file in no repository, still silent" "$out" ""
+run_hook "$(ev SessionEnd "$S4")"
+wait_for '"kind":"session.end"' || true
+settle
 
 # --- timing, with a room configured ------------------------------------------------------------------
 

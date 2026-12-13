@@ -822,7 +822,7 @@ room_cli() {
 # declare gate that fails open on anything it is not sure of.
 room_hooks() {
   ./test/room_hooks_test.sh </dev/null >/dev/null
-  echo "room-hooks: silent without a room, posts detached, files debounced and never lost, no message text in context, intent before the first edit, gate fails open"
+  echo "room-hooks: silent without a room, posts detached, files debounced and never lost, no message text in context, intent before the first edit, gate fails open, a worktree reported as itself"
 }
 
 # The check registry. One line per check: the flag that runs it on its own, and
