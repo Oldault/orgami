@@ -190,6 +190,8 @@ check "--only keeps the imports edge, once" \
   source lib/common.sh
   # shellcheck source=../lib/scan.sh
   source lib/scan.sh
+  # ORG is read by the scan.sh functions this subshell calls.
+  # shellcheck disable=SC2034
   ORG=acme EMIT="$tmp/links.jsonl" REPOLIST="$tmp/links.list"
   : >"$EMIT"
   printf '%s\n' honox honox-website website >"$REPOLIST"

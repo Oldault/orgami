@@ -6,7 +6,12 @@
 #     spend the day's cap on fragments of one conversation;
 #   - a draft id and file name are ASCII, even from a French first line, with
 #     no trailing dash, and two drafts in the same second never share one;
-#   - note-auto refuses a sidechain handed to it directly.
+#   - note-auto refuses a sidechain handed to it directly;
+#   - a note the model starts on the NOTE: line keeps that line, and a
+#     one-line note is drafted, not dropped;
+#   - every reading leaves its outcome in cache/autonote.log;
+#   - a session held back by the day's cap loses its end-of-session marker,
+#     so the sweep reads it later.
 #
 # A stub `claude` answers note-auto; the sweep's call into it is replaced by a
 # function that records what it was handed. No organization, no token, no
@@ -115,5 +120,61 @@ out=$(run_auto "$proj/main-session/subagents/agent-a1.jsonl") || fail "note-auto
 [[ -z $out ]] || fail "note-auto drafted from a subagent's transcript: $out"
 out=$(run_auto "$proj/stray-sidechain.jsonl") || fail "note-auto on a sidechain exited $?"
 [[ -z $out ]] || fail "note-auto drafted from a transcript marked isSidechain: $out"
+
+# --- the note on the NOTE: line itself -------------------------------------------------
+
+# The prompt puts the note under NOTE:, and the model often starts it on the
+# same line. That text used to be cut, so a one-line note came out empty and
+# was dropped without a word. The day's cap is raised: this section reads often.
+export ORGAMI_AUTONOTE_CAP=50
+answer() { # <the model's whole answer>
+  printf '#!/usr/bin/env bash\n[[ ${1:-} == --help ]] && exit 0\ncat >/dev/null\ncat <<'"'OUT'"'\n%s\nOUT\n' "$1" >"$tmp/bin/claude"
+}
+answer $'REPO: api\nTAG: gotcha\nNOTE: The invoice export needs the VAT number first.\nWithout it the PDF is blank.'
+d=$(run_auto "$proj/main-session.jsonl") || fail "note-auto exited $?"
+[[ -f $d ]] || fail "a note started on the NOTE: line should be drafted"
+grep -qx 'The invoice export needs the VAT number first.' "$d" || fail "the NOTE: line's text should open the note: $(cat "$d")"
+grep -qx 'Without it the PDF is blank.' "$d" || fail "the lines under it should follow: $(cat "$d")"
+grep -q 'NOTE:' "$d" && fail "the NOTE: label should not be in the note: $(cat "$d")"
+
+answer $'REPO: api\nTAG: gotcha\nNOTE: gh cannot open a pull request on api: use the compare URL.'
+d=$(run_auto "$proj/main-session.jsonl") || fail "note-auto exited $?"
+[[ -f $d ]] || fail "a one-line note on the NOTE: line should be drafted"
+grep -qx 'gh cannot open a pull request on api: use the compare URL.' "$d" || fail "the one line is the note: $(cat "$d")"
+
+# --- every reading leaves a line in the log ------------------------------------------------
+
+log=$home/cache/autonote.log
+grep -q "main-session drafted notes/draft/" "$log" || fail "a drafted note should be logged, got: $(cat "$log")"
+answer 'NONE'
+run_auto "$proj/main-session.jsonl" >/dev/null || fail "note-auto on NONE exited $?"
+tail -1 "$log" | grep -q 'main-session nothing durable$' || fail "NONE should be logged, got: $(tail -1 "$log")"
+answer 'API Error: Overloaded'
+run_auto "$proj/main-session.jsonl" >/dev/null || fail "note-auto on an error exited $?"
+tail -1 "$log" | grep -q 'dropped: ' || fail "an error answer should be logged as dropped, got: $(tail -1 "$log")"
+
+# --- the day's cap: status 3, logged, and the hook takes its marker off -----------------------
+
+echo 99 >"$home/cache/autonote-$(date -u +%Y-%m-%d).count"
+rc=0
+run_auto "$proj/main-session.jsonl" >/dev/null || rc=$?
+[[ $rc == 3 ]] || fail "note-auto over the cap should exit 3, got $rc"
+tail -1 "$log" | grep -q "held back: the day's cap" || fail "the cap should be logged, got: $(tail -1 "$log")"
+
+# The end-of-session hook, with an orgami that answers 3 and one that answers 0.
+mkdir -p "$tmp/hookbin"
+hook_with() { # <exit status of the fake note-auto> <session>
+  printf '#!/usr/bin/env bash\nexit %s\n' "$1" >"$tmp/hookbin/orgami"
+  chmod +x "$tmp/hookbin/orgami"
+  jq -nc --arg t "$proj/main-session.jsonl" --arg c "$tmp/work" --arg s "$2" \
+    '{transcript_path: $t, cwd: $c, session_id: $s}' |
+    PATH="$tmp/hookbin:$PATH" bash "$ROOT/hooks/session-note.sh"
+  sleep 0.5
+}
+hook_with 3 capped-session
+[[ ! -e $XDG_STATE_HOME/orgami/autonote-capped-session ]] ||
+  fail "a session held back by the cap should lose its marker so the sweep reads it later"
+hook_with 0 read-session
+[[ -e $XDG_STATE_HOME/orgami/autonote-read-session ]] || fail "a session read should keep its marker"
 
 echo "autonote_sweep: subagents and sidechains skipped, draft ids ASCII and never shared"
