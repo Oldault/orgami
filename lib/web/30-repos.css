@@ -59,3 +59,5 @@
 @media (max-width: 900px) {
   [data-view="repos"] ul.kv li { grid-template-columns: 1fr; gap: 2px; }
 }
+[data-view="repos"] .md details { margin: 6px 0; }
+[data-view="repos"] .md details > summary { cursor: pointer; color: var(--faint); }
