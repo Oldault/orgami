@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { foldLane, isLive, lanePaths, recentLanes, LIVE_MS } from "../src/logic/lanes.js";
+import { foldLane, isHollow, isLive, lanePaths, opensLane, recentLanes, LIVE_MS } from "../src/logic/lanes.js";
 
 const T0 = Date.UTC(2026, 11, 11, 10, 0, 0);
 const at = (ms) => new Date(ms).toISOString().replace(".000Z", "Z");
@@ -110,8 +110,30 @@ test("a lane first seen without session.start is live", () => {
 
 test("the floor shows live lanes and those stopped in the last day", () => {
   const live = fold([ev("session.start", {}, T0)]);
-  const ended = { ...fold([ev("session.start", {}, T0 - 3600_000), ev("session.end", {}, T0 - 3600_000)]), id: "a/2" };
+  const ended = { ...fold([ev("session.start", { repo: "r" }, T0 - 3600_000), ev("session.end", {}, T0 - 3600_000)]), id: "a/2" };
   const old = { ...fold([ev("session.start", {}, T0 - 40 * 3600_000)]), id: "a/3" };
   const shown = recentLanes([old, ended, live], T0 + 1000);
   assert.deepEqual(shown.map((l) => [l.id, l.live]), [["a/1", true], ["a/2", false]]);
+});
+
+test("a session.end opens no lane; any other event does", () => {
+  assert.equal(opensLane(ev("session.end")), false);
+  for (const kind of ["session.start", "intent", "files", "status", "commit", "msg", "ask"]) {
+    assert.equal(opensLane(ev(kind)), true, kind);
+  }
+});
+
+test("an ended lane that never named a repository is left off the floor", () => {
+  const lone = { ...fold([ev("session.end", {}, T0)]), id: "a/2" };
+  const idle = { ...fold([ev("status", { state: "idle" }, T0), ev("session.end", {}, T0)]), id: "a/3" };
+  const said = { ...fold([ev("intent", { text: "x" }, T0), ev("session.end", {}, T0)]), id: "a/4" };
+  const real = { ...fold([ev("session.start", { repo: "r" }, T0), ev("session.end", {}, T0)]), id: "a/5" };
+  assert.equal(isHollow(lone), true);
+  assert.equal(isHollow(idle), true, "an idle status alone says nothing");
+  assert.equal(isHollow(said), false, "an intent is something to show");
+  assert.equal(isHollow(real), false);
+  const shown = recentLanes([lone, idle, said, real], T0 + 1000).map((l) => l.id);
+  assert.deepEqual(shown.sort(), ["a/4", "a/5"]);
+  const live = fold([ev("status", { state: "idle" }, T0)]);
+  assert.deepEqual(recentLanes([live], T0 + 1000).map((l) => l.id), ["a/1"], "a live one stays, whatever it holds");
 });

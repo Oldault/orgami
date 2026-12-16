@@ -8,7 +8,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { fail, json, readJson } from "./http.js";
 import { validateEvent, agentOwnedBy, isAgentId, isoSeconds, cut, ROOM_THREAD } from "./logic/events.js";
-import { foldLane, isLive, recentLanes, LIVE_MS, RECENT_MS } from "./logic/lanes.js";
+import { foldLane, isLive, opensLane, recentLanes, LIVE_MS, RECENT_MS } from "./logic/lanes.js";
 import { compileHot, planCollisions, DEFAULT_HOT } from "./logic/collisions.js";
 import { selectInbox, inboxCursor, INBOX_KINDS } from "./logic/inbox.js";
 import { rateDecision, pivotOffset, RATE_LIMIT, RATE_WINDOW_MS } from "./logic/rate.js";
@@ -328,7 +328,9 @@ export class Room extends DurableObject {
   }
 
   fold(event) {
-    const lane = foldLane(this.lane(event.agent.id), event);
+    const prev = this.lane(event.agent.id);
+    if (!prev && !opensLane(event)) return;
+    const lane = foldLane(prev, event);
     this.sql.exec(
       `INSERT INTO lanes (id, login, last_ms, ended, body) VALUES (?, ?, ?, ?, ?)
        ON CONFLICT (id) DO UPDATE SET login = excluded.login, last_ms = excluded.last_ms, ended = excluded.ended, body = excluded.body`,

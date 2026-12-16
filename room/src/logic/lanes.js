@@ -50,6 +50,15 @@ function sameBranch(a, b) {
   return !a || !b || a === b;
 }
 
+// Whether an event of an agent the room has no lane for starts one. A
+// session.end does not: it closes a lane, and one with nothing before it is a
+// session that never worked in a repository of the team (a cron run outside
+// any checkout), which would otherwise stay on the floor for a day as a lane
+// with no repo, no branch and no state.
+export function opensLane(event) {
+  return event.kind !== "session.end";
+}
+
 // Returns a new lane; the one passed in is not changed.
 export function foldLane(prev, event) {
   const lane = prev ? structuredClone(prev) : newLane(event.agent);
@@ -137,11 +146,21 @@ export function endedMs(lane, nowMs) {
   return nowMs >= expiry ? expiry : null;
 }
 
-// The lanes the floor shows: live, or stopped within RECENT_MS. Newest first.
+// A lane that never named a repository and has nothing to show: no intent,
+// no files, no commits, pushes or pull requests, no status reason. Rooms
+// written before opensLane hold such lanes, opened by a lone session.end or
+// a turn's idle status from a session outside every checkout.
+export function isHollow(lane) {
+  return !lane.repo && !lane.intent && !lane.files && !lane.status?.reason
+    && !lane.commits?.length && !lane.pushes?.length && !lane.prs?.length;
+}
+
+// The lanes the floor shows: live, or stopped within RECENT_MS, and an ended
+// one only when it has something to show. Newest first.
 export function recentLanes(lanes, nowMs) {
   return lanes
     .map((l) => ({ ...l, live: isLive(l, nowMs) }))
-    .filter((l) => l.live || nowMs - endedMs(l, nowMs) < RECENT_MS)
+    .filter((l) => l.live || (nowMs - endedMs(l, nowMs) < RECENT_MS && !isHollow(l)))
     .sort((a, b) => lastMs(b) - lastMs(a));
 }
 

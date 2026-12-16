@@ -223,12 +223,20 @@ export function openThreads(state) {
   return [...state.threads.values()].filter(th => (th.type === "collision" || th.type === "ask") && !th.resolved);
 }
 
-/* Live lanes, then lanes that ended in the last 24 hours; older ones are left out. */
+/* A lane that never named a repository and has nothing to show, as a lone
+   session.end opened in a room written before the server stopped opening
+   lanes for one (lanes.js, opensLane), or a live session.end the page folds
+   itself. */
+export const isHollow = l => !l.repo && !l.intent && !l.reason && !l.paths.length
+  && !l.commits.length && !l.pushes.length && !l.prs.length;
+
+/* Live lanes, then lanes that ended in the last 24 hours and have something
+   to show; older ones are left out. */
 export function lanesNow(state, now) {
   const live = [], ended = [];
   for (const l of state.lanes.values()) {
     if (isLive(l, now)) live.push(l);
-    else if ((l.ended ?? l.last ?? 0) > (now ?? 0) - ENDED_SHOWN_FOR) ended.push(l);
+    else if ((l.ended ?? l.last ?? 0) > (now ?? 0) - ENDED_SHOWN_FOR && !isHollow(l)) ended.push(l);
   }
   live.sort((a, b) => a.login.localeCompare(b.login) || ((a.firstSeq ?? 0) - (b.firstSeq ?? 0)) || a.id.localeCompare(b.id));
   ended.sort((a, b) => (b.ended ?? b.last ?? 0) - (a.ended ?? a.last ?? 0));
