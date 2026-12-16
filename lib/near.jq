@@ -386,7 +386,9 @@ def _nr_render($brief):
             + (if (.url // .permalink) != null then "  \(.url // .permalink)" else "" end)),
          more($v.unmatched_declarations)
        else empty end),
-      (if $v.trunk != null and $v.trunk.state != "green" then
+      # A trunk with no CI at all says so in `now`; near runs at every edit, where
+      # a standing "no CI" line would be noise rather than news.
+      (if $v.trunk != null and ($v.trunk.state | IN("green", "no-ci") | not) then
          "trunk", "  \($v.base) " + ($v.trunk | _now_trunk_text(false))
        else empty end)
     ]
