@@ -37,8 +37,9 @@ export async function history(after, until) {
   return out;
 }
 
-/* onState(snapshot), onEvent(event), onStatus({state: "connecting"|"live"|"retrying"|"signed-out", retryIn}) */
-export function connectLive({ onState, onEvent, onStatus, onAvatars }) {
+/* onState(snapshot), onEvent(event), onStatus({state: "connecting"|"live"|"retrying"|"signed-out", retryIn}),
+   onBoard({kind, generated, by}): a board was published, fetch it again */
+export function connectLive({ onState, onEvent, onStatus, onAvatars, onBoard }) {
   let ws = null, tries = 0, timer = 0, closed = false;
   const url = (location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/api/live";
 
@@ -53,6 +54,7 @@ export function connectLive({ onState, onEvent, onStatus, onAvatars }) {
       if (m.type === "state") { onStatus({ state: "live" }); onState(m); }
       else if (m.type === "event" && m.event) onEvent(m.event);
       else if (m.type === "avatars" && onAvatars) onAvatars(m.avatars);
+      else if (m.type === "board" && onBoard && typeof m.kind === "string") onBoard(m);
     });
     ws.addEventListener("close", e => {
       ws = null;
