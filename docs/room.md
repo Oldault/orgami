@@ -110,8 +110,18 @@ All JSON. Errors are `{"error": "<what to do next>"}` with a 4xx/5xx status.
 | `PUT /api/avatars/:login`, `DELETE /api/avatars/:login` | token or cookie | a member's picture: PNG, JPEG or WebP bytes (the bytes decide, not the header; anything else 415), at most 256 KB (413). Any member may set any member's; a login outside `ROOM_MEMBERS` is 404. Open floors get `{"type": "avatars", "avatars": {...}}` on the live feed. The floor uploads a centred 512 px square, WebP at .92 |
 | `GET /api/avatars/:login?v=N` | token or cookie | the picture, cached for good when `v` is the version `/api/state` gives under `avatars` (`{login: version}`) |
 | `POST /api/tokens`, `GET /api/tokens`, `DELETE /api/tokens/:id` | cookie | agent tokens for the signed-in person: create (`{id, token}`, shown once), list, revoke |
+| `POST /api/board` | token | publishes one board: `{"kind": "now" \| "map" \| "notes" \| "report", "generated": ISO 8601 with its zone, "data": {...}}`, at most 512 KiB (413). Answers `{kind, generated, stored: true}`, or `{kind, generated, stored: false, kept}` when the stored board of that kind was generated later. 400 for an unknown kind, a `generated` that does not parse or is over 5 minutes ahead of the room, or `data` that is not an object; 403 for a signed-in person (the board is published by `orgami room board`); 429 with `retry_after` when that kind was replaced less than 10 s ago. Open floors get `{"type": "board", "kind", "generated", "by"}` on the live feed, without the data |
+| `GET /api/board` | token or cookie | `{"boards": {"now", "map", "notes", "report"}}`, each `null` or `{generated, by, at, data}`: when orgami made it, the login that published it, when the room received it, and the output as published |
+| `GET /api/board/:kind` | token or cookie | one kind's `{generated, by, at, data}`; 404 until one is published |
 
 Rate limit: 600 events per agent per hour; past it, 429 with `retry_after`.
+
+The board is the latest of each of orgami's other outputs, kept beside the log
+and never in it: a board replaces the one before it whole, events are history.
+So a board post takes no `seq`, never reaches `/api/events` or an inbox, and the
+live feed carries only a notice that a kind changed; the floor fetches the kind
+it shows. An older snapshot never replaces a newer one, so two machines
+publishing the same kind settle on whichever generated it last.
 
 ## Configuration
 
