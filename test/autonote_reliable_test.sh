@@ -9,7 +9,10 @@
 #     by a sweep started elsewhere, and the skip is logged with the file;
 #   - every reading leaves one line in cache/autonote.log: a model call that
 #     exits non-zero, a missing claude, a draft folder that cannot be made,
-#     and a run that dies before any outcome.
+#     and a run that dies before any outcome;
+#   - a session held back by the cap or failed by the model call is queued and
+#     read by a later sweep even once it is older than the sweep's window, a
+#     session is never drafted twice, and three failed reads give it up.
 #
 # A stub `claude` answers; transcripts live under a scratch CLAUDE_CONFIG_DIR.
 # No organization, no token, no network.
@@ -95,12 +98,12 @@ last() { tail -1 "$log"; }
 
 printf '#!/usr/bin/env bash\n[[ ${1:-} == --help ]] && exit 0\ncat >/dev/null\necho "rate limited, try later" >&2\nexit 1\n' >"$tmp/bin/claude"
 auto "$proj/s1.jsonl" || true
-last | grep -q ' s1 failed: the model call failed (exit 1): rate limited, try later$' ||
+last | grep -qF ' s1 failed: the model call failed (exit 1): rate limited, try later (try 1 of 3' ||
   fail "a failing model call should be logged with what it said, got: $(last)"
 
 mv "$tmp/bin/claude" "$tmp/claude.off"
 PATH="$tmp/bin:/usr/bin:/bin" auto "$proj/s1.jsonl" || true
-last | grep -q ' s1 failed: claude is not on PATH$' || fail "a missing claude should be logged, got: $(last)"
+last | grep -qF ' s1 failed: claude is not on PATH (try 2 of 3' || fail "a missing claude should be logged, got: $(last)"
 mv "$tmp/claude.off" "$tmp/bin/claude"
 
 answer $'REPO: api\nTAG: gotcha\nNOTE: The export needs the VAT number.'
@@ -118,6 +121,59 @@ rm -f "$home/notes/draft"
   autonote_cap_reached() { die "boom"; }
   cmd_note_auto "$proj/s1.jsonl" "$tmp/work"
 ) >/dev/null 2>&1 || true
-last | grep -q ' s1 failed: stopped before an outcome (exit 1)$' || fail "a run that died should be logged, got: $(last)"
+last | grep -qF ' s1 failed: stopped before an outcome (exit 1) (try 1 of 3' || fail "a run that died should be logged, got: $(last)"
 
-echo "autonote_reliable: a long transcript is read, not the end of the sweep; an opted-out checkout stays unread, every reading logged"
+# --- not read now, read later, and only once ------------------------------------------
+
+pending() { [[ -f $state/autonote-$1.pending ]]; }
+old() { python3 -c 'import os, sys, time; t = time.time() - 3 * 86400; os.utime(sys.argv[1], (t, t))' "$1"; }
+drafts() { find "$home/notes/draft" -name '*.md' 2>/dev/null | wc -l; }
+rm -f "$state"/autonote-*.pending "$home"/notes/draft/*.md
+# s1 was read by hand above; the sweeps below should see only their own sessions.
+: >"$state/autonote-s1"
+
+# A failed model call: status 3, queued, and the queue outlives the window.
+printf '#!/usr/bin/env bash\n[[ ${1:-} == --help ]] && exit 0\ncat >/dev/null\necho "API Error: Overloaded"\n' >"$tmp/bin/claude"
+chmod +x "$tmp/bin/claude"
+transcript "$proj/s2.jsonl" 60
+rc=0
+auto "$proj/s2.jsonl" || rc=$?
+[[ $rc == 3 ]] || fail "a failed model call should exit 3, got $rc"
+pending s2 || fail "a failed model call should queue the session"
+old "$proj/s2.jsonl"
+answer $'REPO: api\nTAG: gotcha\nNOTE: The export needs the VAT number.'
+sweep || fail "the sweep exited $?"
+! pending s2 || fail "a session read should leave the queue"
+[[ -e $state/autonote-s2 ]] || fail "a session read from the queue should be marked"
+last | grep -q ' s2 drafted notes/draft/' || fail "the queued session should be drafted, got: $(last)"
+[[ $(drafts) == 1 ]] || fail "one draft expected, got $(drafts)"
+
+# Never twice: note-auto again on the same session writes nothing.
+auto "$proj/s2.jsonl" || fail "note-auto on a drafted session exited $?"
+last | grep -q ' s2 skipped: already drafted$' || fail "a second read should be skipped, got: $(last)"
+[[ $(drafts) == 1 ]] || fail "a session was drafted twice"
+
+# The cap: queued without spending a try, read by the first sweep under it.
+day="$home/cache/autonote-$(date -u +%Y-%m-%d).count"
+echo 99 >"$day"
+transcript "$proj/s3.jsonl" 60
+rc=0
+auto "$proj/s3.jsonl" || rc=$?
+[[ $rc == 3 ]] && pending s3 || fail "a session over the cap should be queued with status 3, got $rc"
+jq -e '.tries == 0' "$state/autonote-s3.pending" >/dev/null || fail "the cap should not count as a failed try"
+old "$proj/s3.jsonl"
+sweep || fail "the sweep exited $?"
+pending s3 && [[ ! -e $state/autonote-s3 ]] || fail "still over the cap: queued, and the marker off"
+rm -f "$day"
+sweep || fail "the sweep exited $?"
+! pending s3 && last | grep -q ' s3 drafted ' || fail "the capped session should be read once the cap allows, got: $(last)"
+[[ $(drafts) == 2 ]] || fail "two drafts expected, got $(drafts)"
+
+# Three failed reads give the session up.
+printf '#!/usr/bin/env bash\n[[ ${1:-} == --help ]] && exit 0\ncat >/dev/null\nexit 1\n' >"$tmp/bin/claude"
+transcript "$proj/s4.jsonl" 60
+for _ in 1 2 3; do auto "$proj/s4.jsonl" || true; done
+last | grep -q ' s4 gave up: failed: the model call failed (exit 1) — 3 failed reads$' || fail "three failures should give up, got: $(last)"
+! pending s4 || fail "a session given up should leave the queue"
+
+echo "autonote_reliable: a long transcript is read, not the end of the sweep; an opted-out checkout stays unread, every reading logged, a failed or capped session read later and once"

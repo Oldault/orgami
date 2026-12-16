@@ -88,8 +88,16 @@ chmod +x "$tmp/bin/claude"
 export PATH="$tmp/bin:$PATH"
 
 run_auto() { (cd "$tmp/work" && "$ROOT/bin/orgami" note-auto "$1" "$tmp/work" </dev/null 2>/dev/null); }
-one=$(run_auto "$proj/main-session.jsonl") || fail "note-auto exited $?"
-two=$(run_auto "$proj/main-session.jsonl") || fail "a second note-auto exited $?"
+# A session is drafted once, so each reading below gets a session of its own.
+fresh() {
+  local t
+  t=$(mktemp "$proj/session-XXXXXX")
+  cp "$proj/main-session.jsonl" "$t"
+  mv "$t" "$t.jsonl"
+  echo "$t.jsonl"
+}
+one=$(run_auto "$(fresh)") || fail "note-auto exited $?"
+two=$(run_auto "$(fresh)") || fail "a second note-auto exited $?"
 [[ -f $one && -f $two ]] || fail "both drafts should be written, got '$one' and '$two'"
 [[ $one != "$two" ]] || fail "two drafts written in the same second share a file: $one"
 for f in "$one" "$two"; do
@@ -131,33 +139,35 @@ answer() { # <the model's whole answer>
   printf '#!/usr/bin/env bash\n[[ ${1:-} == --help ]] && exit 0\ncat >/dev/null\ncat <<'"'OUT'"'\n%s\nOUT\n' "$1" >"$tmp/bin/claude"
 }
 answer $'REPO: api\nTAG: gotcha\nNOTE: The invoice export needs the VAT number first.\nWithout it the PDF is blank.'
-d=$(run_auto "$proj/main-session.jsonl") || fail "note-auto exited $?"
+d=$(run_auto "$(fresh)") || fail "note-auto exited $?"
 [[ -f $d ]] || fail "a note started on the NOTE: line should be drafted"
 grep -qx 'The invoice export needs the VAT number first.' "$d" || fail "the NOTE: line's text should open the note: $(cat "$d")"
 grep -qx 'Without it the PDF is blank.' "$d" || fail "the lines under it should follow: $(cat "$d")"
 grep -q 'NOTE:' "$d" && fail "the NOTE: label should not be in the note: $(cat "$d")"
 
 answer $'REPO: api\nTAG: gotcha\nNOTE: gh cannot open a pull request on api: use the compare URL.'
-d=$(run_auto "$proj/main-session.jsonl") || fail "note-auto exited $?"
+d=$(run_auto "$(fresh)") || fail "note-auto exited $?"
 [[ -f $d ]] || fail "a one-line note on the NOTE: line should be drafted"
 grep -qx 'gh cannot open a pull request on api: use the compare URL.' "$d" || fail "the one line is the note: $(cat "$d")"
 
 # --- every reading leaves a line in the log ------------------------------------------------
 
 log=$home/cache/autonote.log
-grep -q "main-session drafted notes/draft/" "$log" || fail "a drafted note should be logged, got: $(cat "$log")"
+grep -q " session-[A-Za-z0-9]* drafted notes/draft/" "$log" || fail "a drafted note should be logged, got: $(cat "$log")"
 answer 'NONE'
-run_auto "$proj/main-session.jsonl" >/dev/null || fail "note-auto on NONE exited $?"
-tail -1 "$log" | grep -q 'main-session nothing durable$' || fail "NONE should be logged, got: $(tail -1 "$log")"
+run_auto "$(fresh)" >/dev/null || fail "note-auto on NONE exited $?"
+tail -1 "$log" | grep -q ' nothing durable$' || fail "NONE should be logged, got: $(tail -1 "$log")"
 answer 'API Error: Overloaded'
-run_auto "$proj/main-session.jsonl" >/dev/null || fail "note-auto on an error exited $?"
+rc=0
+run_auto "$(fresh)" >/dev/null || rc=$?
+[[ $rc == 3 ]] || fail "note-auto on an error answer should exit 3 so it is read again, got $rc"
 tail -1 "$log" | grep -q 'failed: the model call failed' || fail "an error answer should be logged as a failed call, got: $(tail -1 "$log")"
 
 # --- the day's cap: status 3, logged, and the hook takes its marker off -----------------------
 
 echo 99 >"$home/cache/autonote-$(date -u +%Y-%m-%d).count"
 rc=0
-run_auto "$proj/main-session.jsonl" >/dev/null || rc=$?
+run_auto "$(fresh)" >/dev/null || rc=$?
 [[ $rc == 3 ]] || fail "note-auto over the cap should exit 3, got $rc"
 tail -1 "$log" | grep -q "held back: the day's cap" || fail "the cap should be logged, got: $(tail -1 "$log")"
 
