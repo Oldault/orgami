@@ -426,6 +426,43 @@ scan_defuse_links() {
   done < <(find "$src" -path "$src/.git" -prune -o -type l -print0 2>/dev/null)
 }
 
+# scan_docs_name — the docs repo's name when it lives in $ORG, status 1 when
+# there is none. docs_repo is a clone URL (git@github.com:o/r.git,
+# https://github.com/o/r); a docs repo in another owner shares no checkout with
+# anything scanned here, so a code repo of the same name is not it.
+scan_docs_name() {
+  local url name owner
+  url=$(cfg docs_repo)
+  [[ -n $url ]] || return 1
+  url=${url%/}
+  url=${url%.git}
+  name=${url##*/}
+  owner=${url%/*}
+  owner=${owner##*[:/]}
+  [[ -n $name && ${owner,,} == "${ORG,,}" ]] || return 1
+  printf '%s\n' "$name"
+}
+
+# scan_strip_docs <checkout> <docs_path> — takes orgami's own folder out of a
+# docs repo that is also code, so no reader cites the map it is building: the
+# repo names in its cards would become references, its vendor list vendors.
+# Removed from the working tree rather than skipped by each reader, the way
+# scan_defuse_links covers every reader at once; the next fetch's reset --hard
+# puts it back. Only a folder strictly inside the checkout and outside .git is
+# removed, so a docs_path of ".", "../x" or a link out deletes nothing.
+scan_strip_docs() {
+  local src=$1 rel=$2 dir root
+  # A trailing slash would make -L and rm follow a link to the folder it names.
+  while [[ $rel == */ ]]; do rel=${rel%/}; done
+  [[ -n $rel && $rel != /* ]] || return 0
+  dir="$src/$rel"
+  [[ -d $dir && ! -L $dir ]] || return 0
+  clone_inside "$src" "$dir" || return 0
+  root=$(cd -P "$src" && pwd -P)
+  [[ $(cd -P "$dir" && pwd -P) != "$root" ]] || return 0
+  rm -rf "$dir"
+}
+
 # One repo, start to finish, into its own emit file. Safe to run in parallel.
 scan_repo() {
   local repo=$1
@@ -454,6 +491,7 @@ scan_repo() {
     }
   fi
   scan_defuse_links "$src"
+  [[ $repo != "${SCAN_DOCS_NAME-}" ]] || scan_strip_docs "$src" "${SCAN_DOCS_PATH-}"
 
   local meta lang
   meta=$(jq -c --arg r "$repo" '.[] | select(.name == $r)
@@ -761,20 +799,32 @@ cmd_scan() {
        | "\($c) \(if $c == 1 then .[1] else .[2] end)"]
     | join(", ")' "$repos")
 
-  local docs_repo
-  docs_repo=$(cfg docs_repo)
-  if [[ -n $docs_repo ]]; then
-    local docs_name=${docs_repo##*/}
-    docs_name=${docs_name%.git}
-    grep -qxF "$docs_name" "$REPOLIST" && skipped+="${skipped:+, }the docs repo"
-    grep -vxF "$docs_name" "$REPOLIST" >"$REPOLIST.keep" || true
-    mv "$REPOLIST.keep" "$REPOLIST"
+  # A dedicated docs repo holds orgami's own output, and scanning it would link
+  # every repo it mentions to it, so it is skipped. A repo that is code and also
+  # carries the map in a subfolder is mapped, but only when include names it:
+  # docs_path is "orgami" by default for a dedicated docs repo too, so the
+  # folder alone cannot tell the two apart, and include is the one place the
+  # user says "read this one". The folder itself is taken out of the checkout
+  # before anything reads it (scan_strip_docs), so the map does not cite itself.
+  SCAN_DOCS_NAME="" SCAN_DOCS_PATH=""
+  local docs_name
+  if docs_name=$(scan_docs_name); then
+    if [[ -n $(cfg docs_path) ]] &&
+      jq -e --arg n "$docs_name" '.include // [] | if type == "array" then . else [.] end | index($n)' \
+        "$DIR/config.json" >/dev/null; then
+      SCAN_DOCS_NAME=$docs_name SCAN_DOCS_PATH=$(cfg docs_path)
+    else
+      grep -qxF "$docs_name" "$REPOLIST" &&
+        skipped+="${skipped:+, }the docs repo"
+      grep -vxF "$docs_name" "$REPOLIST" >"$REPOLIST.keep" || true
+      mv "$REPOLIST.keep" "$REPOLIST"
+    fi
   fi
 
   local scanlist="$SCAN_TMP/scanlist"
   if [[ -n $only ]]; then
     grep -qxF -- "$only" "$REPOLIST" ||
-      die "no active repo '$only' in $ORG (archived repos, forks, excluded ones and the docs repo are not mapped) — the list is in $repos"
+      die "no active repo '$only' in $ORG (archived repos, forks, excluded ones and a docs repo include does not name are not mapped) — the list is in $repos"
     echo "$only" >"$scanlist"
   else
     cp "$REPOLIST" "$scanlist"
@@ -790,6 +840,8 @@ cmd_scan() {
     msg="no repositories to scan in $ORG — gh lists $listed, and skipped $skipped"
     [[ $skipped != *fork* && $skipped != *archived* ]] || msg+=" (forks and archived repos are never mapped)"
     [[ $skipped != *include* && $skipped != *exclude* ]] || msg+=" — include and exclude are in $DIR/config.json"
+    [[ $skipped != *"docs repo"* || -z $(cfg docs_path) ]] ||
+      msg+=" — a docs repo that is also code is mapped once include in $DIR/config.json names it"
     die "$msg"
   fi
   ((jobs > total)) && jobs=$total
@@ -805,7 +857,7 @@ cmd_scan() {
   : >"$EMITDIR/stale"
   DEPTH=$depth
   REPOSJSON=$repos
-  export EMITDIR DEPTH ORG DIR REPOLIST REPOSJSON ROOT
+  export EMITDIR DEPTH ORG DIR REPOLIST REPOSJSON ROOT SCAN_DOCS_NAME SCAN_DOCS_PATH
 
   set -m
   xargs -P "$jobs" -I{} bash -c '

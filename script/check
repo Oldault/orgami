@@ -194,6 +194,14 @@ scan_graph() {
   echo "scan-graph: conventions make no edge, one edge per pair and kind, a rescan is the same bytes, a name matched only whole"
 }
 
+# The docs repo holds orgami's own output. A dedicated one is never mapped; one
+# that is also code and named in include is, minus its docs_path folder, so the
+# map never cites itself. Stub gh that clones local repositories.
+scan_docs_repo() {
+  ./test/scan_docs_repo_test.sh </dev/null >/dev/null
+  echo "scan-docs-repo: a dedicated docs repo skipped, one that is also code mapped without the map in it"
+}
+
 # `orgami update` runs unattended, so what matters is what it refuses. Runs
 # against real git repositories in a temp directory — no network, no remote.
 update() {
@@ -849,6 +857,7 @@ CHECKS=(
   --depth:depth
   --coupling:coupling
   --scan-graph:scan_graph
+  --scan-docs-repo:scan_docs_repo
   --update:update
   --publish:publish
   --notes:notes
