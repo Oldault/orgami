@@ -956,6 +956,7 @@ cmd_scan() {
   scan_trace 0
   rm -rf "$SCAN_TMP" "$SCAN_LOCK"
   trap - EXIT INT TERM
+  source "$ROOT/lib/room.sh" && room_board_soon map || true
   echo "$out  ($(jq '.nodes | length' "$out") nodes, $(jq '.edges | length' "$out") edges)"
 }
 

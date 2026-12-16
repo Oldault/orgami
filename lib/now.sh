@@ -990,6 +990,7 @@ _now_collect() {
   if [[ $any_log == true ]]; then
     _now_join "$repos" || log "the commit log span was not added to the reading; the next refresh adds it"
   fi
+  source "$ROOT/lib/room.sh" && room_board_soon now || true
 }
 
 # --- view ---------------------------------------------------------------------------
