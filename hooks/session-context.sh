@@ -164,15 +164,14 @@ updated=$(orgami_update --report || true)
 
 # Notes drafted from earlier sessions and decisions mined from the week's pull
 # requests, waiting for a person to keep or drop them. Counted for the company
-# this checkout belongs to.
+# this checkout belongs to. One line, and only when there are some: drafts
+# nobody hears about are never kept, and a machine that drafted for a week was
+# indistinguishable from one that drafted nothing.
 drafts=$("$ORGAMI" drafts --count 2>/dev/null || echo 0)
 waiting=""
 if [[ ${drafts:-0} =~ ^[0-9]+$ && $drafts -gt 0 ]]; then
   waiting="
-$drafts draft(s) — notes read out of earlier sessions, decisions mined from
-pull requests — are waiting to be kept or thrown away. Mention this once.
-\`orgami drafts --list\` shows each with its id; once the user has said which,
-\`orgami drafts --keep <id>\` or \`--drop <id>\` acts on it."
+$drafts draft(s) wait for review: \`orgami drafts\`. Tell the user once; without a terminal, \`orgami drafts --list\`, then \`orgami drafts --keep <id>\` or \`--drop <id>\` on what they choose."
 fi
 
 context=$(cat <<CTX

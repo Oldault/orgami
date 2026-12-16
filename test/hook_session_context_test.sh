@@ -94,6 +94,8 @@ grep -q '1 draft(s)' <<<"$out" || fail "the waiting draft should be mentioned, g
 $out"
 grep -q 'orgami drafts --list' <<<"$out" || fail "the agent should be told how to list drafts without a terminal"
 grep -q 'orgami drafts --keep <id>' <<<"$out" || fail "the agent should be told how to keep one without a terminal"
+[[ $(grep -c 'draft' <<<"$out") == 1 ]] && grep -q '1 draft(s) wait for review: `orgami drafts`' <<<"$out" ||
+  fail "the drafts should be one line naming orgami drafts, got: $(grep 'draft' <<<"$out")"
 grep -q 'orgami moved to 9.9.9' <<<"$out" || fail "the pending update notice should be said here"
 json=$(cd "$tmp/api" && CURSOR_PROJECT_DIR=$tmp/api bash "$hook" --json </dev/null)
 jq -e '.additional_context | test("orgami — acme")' <<<"$json" >/dev/null ||
