@@ -25,7 +25,8 @@ ROOM_USAGE='orgami room deploy [--name N] [--members a,b] [--client-id ID] [--cl
        orgami room ask <agent-id|login> "<text>" [--wait S] [--dry-run] [--json]
        orgami room inbox [--wait S] [--json] [--all]
        orgami room watch [--timeout S] [--json]
-       orgami room resolve <thread> "<outcome>" [--link URL]... [--dry-run] [--json]'
+       orgami room resolve <thread> "<outcome>" [--link URL]... [--dry-run] [--json]
+       orgami room board [now|map|notes|report|all] [--dry-run] [--quiet]'
 
 # At most one `files` post per session per this many seconds. An agent saves a
 # file every few seconds while it works; the floor needs the set, not each save.
@@ -45,6 +46,20 @@ ROOM_WAIT_MAX=50
 # How long `orgami room watch` listens when not told. An agent starts it again
 # each time it wakes, so this only bounds a watch nobody came back to.
 ROOM_WATCH_DEFAULT=7200
+
+# The board's body limit (docs/room.md): a payload past it is cut, never refused.
+ROOM_BOARD_MAX=${ORGAMI_ROOM_BOARD_MAX:-524288}
+[[ $ROOM_BOARD_MAX =~ ^[0-9]+$ ]] || ROOM_BOARD_MAX=524288
+
+# The notes tab shows the newest this many: enough to read back a month of a
+# busy team, few enough that the page loads at once.
+ROOM_BOARD_NOTES=200
+
+# The session-start hook sends the whole board when the last full post is older
+# than this. Scans, readings and notes post their own kind as they happen; this
+# catches up a machine that was off, or a post the room did not take.
+ROOM_BOARD_EVERY=${ORGAMI_ROOM_BOARD_EVERY:-1800}
+[[ $ROOM_BOARD_EVERY =~ ^[0-9]+$ ]] || ROOM_BOARD_EVERY=1800
 
 # --- shared with hooks/room-hook.sh: no common.sh, never dies --------------------------
 
@@ -230,6 +245,23 @@ room_detach() {
     (nohup "$@" </dev/null >>"$log" 2>&1 &)
   fi
   return 0
+}
+
+# room_board_soon <kind> — after this process wrote something the board shows
+# (a map, a reading, notes, a recap), send that kind to the room in the
+# background. Called from scan, now, notes and weekly with DIR, COMPANY and
+# ORGAMI_BIN set; does nothing without a room and a credential for it, and
+# never waits or fails: a room that is down must not slow or break the
+# command that called it. The poster's failures go to the hooks' worker log.
+room_board_soon() {
+  local kind=$1 url cache
+  [[ -n ${DIR:-} && -n ${COMPANY:-} && -x ${ORGAMI_BIN:-} ]] || return 0
+  [[ ${ORGAMI_ROOM_BOARD:-1} != 0 ]] || return 0
+  room_has_credential "$DIR" || return 0
+  url=$(jq -r '.now.room.url? // empty | strings' "$DIR/config.json" 2>/dev/null) || return 0
+  room_url_ok "${url%/}" || return 0
+  cache=$(room_cache "$DIR") || return 0
+  room_detach "$cache/worker.log" env ORGAMI_COMPANY="$COMPANY" "$ORGAMI_BIN" room board "$kind" --quiet
 }
 
 # room_files <top> [<wrote file>] — the whole current set as a JSON array,
@@ -1207,6 +1239,211 @@ _room_deploy() {
   printf '%s\n' "$url"
 }
 
+# --- the board -------------------------------------------------------------------------------
+
+# What the room's page shows in its tabs besides the floor: the work in flight
+# (now), the map, the notes and the latest recap. Each kind is one POST of
+# {kind, generated, data} to /api/board, and the room keeps the newest by
+# `generated`. A kind with nothing to show is not sent at all.
+
+# _room_board_now <out> — the view `orgami now --json` prints, from the cached
+# reading. Never a new GitHub read: publishing is no reason to spend the rate
+# limit, and the reading refreshes on its own schedule.
+_room_board_now() {
+  local out=$1
+  [[ -f $DIR/cache/now/now.json ]] || return 1
+  declare -F now_render >/dev/null || source "$ROOT/lib/now.sh"
+  # A subshell: now_load and now_render die on a config they cannot read, and
+  # that ends this kind, not the run.
+  (
+    export ORGAMI_COMPANY=$COMPANY
+    now_load
+    now_render json
+  ) 2>/dev/null >"$out.view" || { rm -f "$out.view"; return 1; }
+  jq -c '{kind: "now", generated: .header.generated, data: .}' "$out.view" >"$out" 2>/dev/null
+  local st=$?
+  rm -f "$out.view"
+  return "$st"
+}
+
+# _room_board_map <out> — map/graph.json and map/repos.json as scan wrote them.
+_room_board_map() {
+  local out=$1 g=$DIR/map/graph.json r=$DIR/map/repos.json
+  json_test '(.nodes | type) == "array" and (.edges | type) == "array"' "$g" 2>/dev/null || return 1
+  json_test 'type == "array"' "$r" 2>/dev/null || r=""
+  jq -c -n --slurpfile g "$g" --slurpfile r "${r:-/dev/null}" \
+    '{kind: "map", generated: ($g[0].generated // null), data: {graph: $g[0], repos: ($r[0] // [])}}' >"$out"
+}
+
+# _room_board_notes <out> — the published notes ($DIR/notes, never the drafts
+# under notes/draft), newest first, at most ROOM_BOARD_NOTES. Each passes the
+# same screen as anything said in the room; one that fails is left out and
+# named on stderr, and the rest still go.
+_room_board_notes() {
+  local out=$1 kept json text n=0 left=0
+  compgen -G "$DIR/notes/*.md" >/dev/null 2>&1 || return 1
+  declare -F notes_index >/dev/null || source "$ROOT/lib/notes.sh"
+  kept=$(mktemp)
+  # Each note as its JSON then its screen text, NUL after each: a body holds
+  # newlines, and the screen reads it as the room would show it.
+  while IFS= read -r -d '' json && IFS= read -r -d '' text; do
+    ((n < ROOM_BOARD_NOTES)) || break
+    if _room_screen note "$text" 2>/dev/null; then
+      printf '%s\n' "$json" >>"$kept"
+      n=$((n + 1))
+    else
+      log "board: note $(jq -r '.id' <<<"$json" | tr -cd 'A-Za-z0-9._-' | head -c 80) left out — it did not pass the credential screen"
+      left=$((left + 1))
+    fi
+  done < <(notes_index 2>/dev/null | jq -j -L "$ROOT/lib" 'include "board";
+    .[] | board_note | (tojson + "\u0000" + board_note_text + "\u0000")')
+  ((n > 0)) || { rm -f "$kept"; return 1; }
+  jq -c -s --arg at "$(date -u +%FT%TZ)" \
+    '{kind: "notes", generated: ((.[0].date | select(. != "")) // $at), data: {notes: .}}' "$kept" >"$out"
+  rm -f "$kept"
+}
+
+# _room_board_report_url <week> — the published copy's URL on GitHub, from
+# docs_repo and docs_path. Only once publish has put the file in the docs
+# checkout: a link to a recap not yet pushed would open on a 404.
+_room_board_report_url() {
+  local week=$1 repo path slug
+  repo=$(cfg docs_repo)
+  path=$(cfg docs_path orgami)
+  path=${path#./}
+  path=${path%/}
+  [[ $path == . ]] && path=""
+  [[ -f $DIR/cache/docs/${path:+$path/}reports/$week.md ]] || return 1
+  [[ $repo =~ ^(git@github\.com:|ssh://git@github\.com/|https://github\.com/)([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/?$ ]] || return 1
+  slug=${BASH_REMATCH[2]%.git}
+  # HEAD: GitHub resolves it to the default branch, whatever that is called.
+  printf 'https://github.com/%s/blob/HEAD/%sreports/%s.md\n' "$slug" "${path:+$path/}" "$week"
+}
+
+# _room_board_report <out> — the latest weekly recap in $DIR/reports.
+_room_board_report() {
+  local out=$1 latest week url at
+  latest=$(find "$DIR/reports" -maxdepth 1 -name '*.md' 2>/dev/null | LC_ALL=C sort | tail -1)
+  [[ -n $latest && -s $latest ]] || return 1
+  week=$(basename "$latest" .md)
+  url=$(_room_board_report_url "$week") || url=""
+  at=$(jq -rn --argjson t "$(file_mtime "$latest")" '$t | todate')
+  jq -c -n --rawfile md "$latest" --arg w "$week" --arg u "$url" --arg at "$at" \
+    '{kind: "report", generated: $at,
+      data: {week: $w, markdown: $md, url: (if $u == "" then null else $u end)}}' >"$out"
+}
+
+# _room_board_fit <file> — cut the payload until it is within ROOM_BOARD_MAX,
+# one cut at a time and least valuable first, and say what was cut. Status 1
+# when even the cuts leave it over: that kind is not sent this time.
+_room_board_fit() {
+  local f=$1 kind size was round=0 prog what n0 n1 cuts=()
+  size=$(wc -c <"$f" | tr -d ' ')
+  ((size > ROOM_BOARD_MAX)) || return 0
+  was=$size
+  kind=$(jq -r '.kind' "$f")
+  n0=$(jq -r '.data.notes? // [] | length' "$f")
+  while ((size > ROOM_BOARD_MAX)); do
+    round=$((round + 1))
+    case $kind/$round in
+      */1) prog=board_unquote what="quoted pull request descriptions" ;;
+      map/2) prog='.data.repos = []' what="the repository profiles" ;;
+      notes/*) prog=board_fewer_notes what="older notes" ;;
+      report/*) prog=board_shorter_report what="the end of the recap" ;;
+      *) prog="" ;;
+    esac
+    if [[ -z $prog ]] || ((round > 40)); then
+      log "board: $kind is $size bytes even cut, over the room's $ROOM_BOARD_MAX — not sent"
+      return 1
+    fi
+    jq -c -L "$ROOT/lib" "include \"board\"; $prog" "$f" >"$f.cut" && mv "$f.cut" "$f" || { rm -f "$f.cut"; return 1; }
+    [[ " ${cuts[*]-} " == *" $what "* ]] || cuts+=("$what")
+    size=$(wc -c <"$f" | tr -d ' ')
+    [[ $kind != notes ]] || (($(jq '.data.notes | length' "$f") > 0)) || { log "board: notes do not fit even one at a time — not sent"; return 1; }
+  done
+  if [[ $kind == notes ]]; then
+    n1=$(jq '.data.notes | length' "$f")
+    log "board: notes were $was bytes, over the room's $ROOM_BOARD_MAX — sending the newest $n1 of $n0"
+  else
+    what=$(printf '%s, ' "${cuts[@]}")
+    log "board: $kind was $was bytes, over the room's $ROOM_BOARD_MAX — sending it without ${what%, }"
+  fi
+  return 0
+}
+
+# _room_board_post <kind> <file> — one POST. Prints how it went; whatever the
+# room answers, the caller carries on with the next kind.
+_room_board_post() {
+  local kind=$1 f=$2 out code err st=0
+  out=$(mktemp)
+  code=$(room_curl "$DIR" "$ROOM_URL" POST /api/board 20 "$out" "$f") || st=$?
+  err=$(jq -r '.error? // empty | strings' "$out" 2>/dev/null | tr -d '\000-\037' | head -c 300) || err=""
+  if ((st == 3)); then
+    log "board: $kind not sent — this machine's token was issued by another room; run: orgami room connect"
+  elif ((st != 0)); then
+    log "board: $kind not sent — this machine is not connected to the room; run: orgami room connect"
+  elif [[ $code == 2?? ]]; then
+    if jq -e '.stored == false' "$out" >/dev/null 2>&1; then
+      printf '%s: kept — the room holds a newer one\n' "$kind"
+    else
+      printf '%s: stored\n' "$kind"
+    fi
+    rm -f "$out"
+    return 0
+  elif [[ $code == 000 ]]; then
+    log "board: $kind not sent — the room at $ROOM_URL did not answer"
+  else
+    log "board: $kind refused by the room ($code)${err:+: $err}"
+  fi
+  rm -f "$out"
+  return 1
+}
+
+_room_board() {
+  local dry=false quiet=false kind="" k f
+  local -a wanted=()
+  while (($#)); do
+    case $1 in
+      --dry-run) dry=true; shift ;;
+      --quiet) quiet=true; shift ;;
+      now | map | notes | report | all)
+        [[ -z $kind ]] || die "one kind at a time, or all — usage: orgami room board [now|map|notes|report|all]"
+        kind=$1; shift ;;
+      *) die "unknown board argument: $1 — usage: orgami room board [now|map|notes|report|all] [--dry-run] [--quiet]" ;;
+    esac
+  done
+  kind=${kind:-all}
+  _room_load
+  if [[ $dry == false ]]; then
+    _room_need_url
+    room_has_credential "$DIR" ||
+      die "this machine is not connected to the room — make a token on the floor ($ROOM_URL, connect a machine), then: orgami room connect"
+    # The session-start hook sends the whole board when this is old; a full
+    # post by hand counts the same.
+    [[ $kind != all ]] || now_epoch >"$ROOM_CACHE/board-at" 2>/dev/null || true
+  fi
+  if [[ $kind == all ]]; then wanted=(now map notes report); else wanted=("$kind"); fi
+  for k in "${wanted[@]}"; do
+    f=$(mktemp)
+    if ! "_room_board_$k" "$f" || ! jq -e 'type == "object" and (.generated | type) == "string"' "$f" >/dev/null 2>&1; then
+      # Nothing to show is not news: the tab stays as it was.
+      rm -f "$f" "$f.view"
+      continue
+    fi
+    if _room_board_fit "$f"; then
+      if [[ $dry == true ]]; then
+        cat "$f"
+      elif [[ $quiet == true ]]; then
+        _room_board_post "$k" "$f" >/dev/null || true
+      else
+        _room_board_post "$k" "$f" || true
+      fi
+    fi
+    rm -f "$f"
+  done
+  return 0
+}
+
 # --- the hooks' background half ----------------------------------------------------------------
 
 # _room_post_quiet <agent> <kind> <data json> — one event, for the background
@@ -1373,7 +1610,7 @@ cmd_room() {
     "" | -h | --help | help) printf 'usage: %s\n' "$ROOM_USAGE" ;;
     deploy) _room_deploy "$@" ;;
     connect) _room_connect "$@" ;;
-    open | status | intent | set | say | ask | inbox | watch | resolve) "_room_$sub" "$@" ;;
+    open | status | intent | set | say | ask | inbox | watch | resolve | board) "_room_$sub" "$@" ;;
     _hook) _room_hook_worker "$@" ;;
     *) die "unknown room command: $sub — usage: orgami room --help" ;;
   esac

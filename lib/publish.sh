@@ -382,6 +382,9 @@ cmd_weekly() {
   else
     log "no docs_repo configured — report left in $DIR/reports"
   fi
+  # After publish, not straight after the recap: the board links the published
+  # copy, and before the push that link would open on a 404.
+  source "$ROOT/lib/room.sh" && room_board_soon report || true
 
   [[ ${#WEEKLY_FAILED[@]} == 0 ]] ||
     die "weekly: ${WEEKLY_FAILED[*]} failed — the messages above say why; rerun one with: orgami ${WEEKLY_FAILED[0]}"

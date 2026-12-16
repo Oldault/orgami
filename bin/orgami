@@ -184,6 +184,8 @@ Work in flight
                                         print it and exit — run it in the background
   orgami room resolve <thread> "<outcome>" [--link URL]...
                                         close a thread with what was agreed, and its links
+  orgami room board [now|map|notes|report|all] [--dry-run] [--quiet]
+                                        send the work in flight, map, notes and recap to the room's page
 
 More than one organization
   orgami use <name>                     make it the default

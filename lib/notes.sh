@@ -295,6 +295,7 @@ cmd_note() {
   } >"$file"
 
   echo "$file"
+  source "$ROOT/lib/room.sh" && room_board_soon notes || true
 
   # The instance that completes a procedure writes the procedure, in the
   # background and said out loud: it is a model call.
@@ -1330,6 +1331,7 @@ Review for: anything that should not be shared, anything already stale, anything
   fi
 
   [[ $taken -gt 0 ]] && log "$taken playbook, runbook or recap file(s) taken from $repo"
+  source "$ROOT/lib/room.sh" && room_board_soon notes || true
   local mode="direct"
   [[ $review == 1 ]] && mode="pull request"
   echo "$pulled in, $pushed out$([[ $removed -gt 0 ]] && echo ", $removed removed") · $mode · \

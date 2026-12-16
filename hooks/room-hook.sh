@@ -170,6 +170,16 @@ declare_first() {
 case $event in
   SessionStart)
     spawn SessionStart
+    # The whole board (`orgami room board`), when the last full post is older
+    # than ROOM_BOARD_EVERY: it catches up what a scan, a reading or a note did
+    # not get to the room. Stamped before the post, so sessions that start
+    # together send it once, and detached like every other post.
+    b=$(cat "$cache/board-at" 2>/dev/null) || b=0
+    [[ $b =~ ^[0-9]+$ ]] || b=0
+    if ((now - b >= ROOM_BOARD_EVERY)); then
+      printf '%s\n' "$now" >"$cache/board-at" 2>/dev/null || true
+      room_detach "$wlog" env ORGAMI_COMPANY="$company" "$ORGAMI" room board all --quiet
+    fi
     # The one line for the session's context: the room, how many lanes are
     # live, and what is unread for this session (counts and thread subjects,
     # never a word of a message). Both reads at once, each cut at 1.5 s.
