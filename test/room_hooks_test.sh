@@ -9,7 +9,8 @@
 #   - files are debounced to one post per 20 s per session, and a save inside
 #     the window is sent by the turn's end (Stop), never lost;
 #   - the set is content: an untracked file the session did not write is not
-#     in it until staged;
+#     in it until staged, and a change of mode alone is in neither the set
+#     nor a commit's paths;
 #   - a commit is sent once, with its paths, and not when its subject fails the
 #     credential screen; a push only when the upstream holds HEAD;
 #   - the session start adds one line: the room, the live lanes, the unread
@@ -133,8 +134,9 @@ git init -q -b main "$SHOP"
 git -C "$SHOP" remote add origin https://github.com/acme/shop.git
 git -C "$SHOP" config user.name t
 git -C "$SHOP" config user.email t@t
-mkdir -p "$SHOP/src"
+mkdir -p "$SHOP/src" "$SHOP/script"
 echo 'export const tick = 1' >"$SHOP/src/runtime.ts"
+printf '#!/bin/sh\n' >"$SHOP/script/run.sh"
 git -C "$SHOP" add -A
 git -C "$SHOP" commit -q -m init
 OTHER=$tmp/other
@@ -368,14 +370,15 @@ echo '{"seq": 130, "events": []}' >"$CANNED/GET_api_inbox.json"
 # --- files: debounced, and the last set never lost -----------------------------------------------------
 
 echo 'export const tick = 2' >"$SHOP/src/runtime.ts"
-# Not the session's: a backup left in the checkout.
+# Not the session's: a backup left in the checkout, and a chmod.
 echo 'notes' >"$SHOP/notes.txt"
+chmod +x "$SHOP/script/run.sh"
 : >"$CURL_LOG"
 run_hook "$(edit PostToolUse "$S3" "$SHOP/src/runtime.ts")"
 check "edit: silent" "$out" ""
 under "edit: the post is detached" "$ms" 100
 wait_for '"kind":"files"' || true
-check "edit: the whole set, from the root, without the untracked backup" \
+check "edit: the whole set, from the root, without the untracked backup or the chmod" \
   "$(bodies files | jq -c '{id: .agent.id, data}')" \
   '{"id":"alice/c3c3c3c3","data":{"repo":"shop","branch":"main","paths":["src/runtime.ts"]}}'
 echo 'more' >"$SHOP/src/new.ts"
@@ -417,7 +420,8 @@ run_hook "$(bash_ev "$S3" 'git add -A && git commit -m "tick moves to the runtim
 under "commit: detached" "$ms" 100
 wait_for '"kind":"commit"' || true
 settle
-check "commit: sha, subject and paths" "$(bodies commit | jq -c '.data')" \
+# The commit holds the chmod of script/run.sh too: not a path of it.
+check "commit: sha, subject and paths, not the mode change" "$(bodies commit | jq -c '.data')" \
   "{\"repo\":\"shop\",\"branch\":\"main\",\"sha\":\"$sha\",\"subject\":\"tick moves to the runtime\",\"paths\":[\"notes.txt\",\"src/new.ts\",\"src/runtime.ts\"]}"
 check "commit: the set after it, now empty" "$(bodies files | jq -c .data.paths)" '[]'
 run_hook "$(bash_ev "$S3" 'git commit --amend --no-edit || git commit -m again')"

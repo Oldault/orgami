@@ -250,9 +250,40 @@ room_files() {
   base=$(git -C "$top" rev-parse -q --verify 'HEAD^{commit}' 2>/dev/null) ||
     base=$(git -C "$top" hash-object -t tree /dev/null 2>/dev/null) || return 1
   {
-    git -C "$top" diff -z --name-only --no-renames "$base" 2>/dev/null | jq -Rsc 'split("\u0000") | map(select(length > 0))'
+    room_content_paths "$top" diff "$base" || echo '[]'
     room_written "$top" "$wrote"
   } | jq -sc --argjson max "$ROOM_PATHS_MAX" 'add // [] | unique | .[:$max]'
+}
+
+# room_content_paths <dir> <diff|diff-tree> [args...] — the paths the diff
+# changes as a JSON array, leaving out a change of mode alone. A chmod, or a
+# checkout on a file system that does not keep the executable bit, flips the
+# mode of files nobody edited, and a path in the set is a path that can
+# collide. A renamed file counts at both its names: both are touched.
+room_content_paths() {
+  local dir=$1 raw hashes=""
+  shift
+  local -a flip=()
+  raw=$(git -C "$dir" "$1" -z --raw --no-abbrev --no-renames "${@:2}" 2>/dev/null | jq -Rsc '
+    split("\u0000") | [range(0; length - 1; 2) as $i
+      | (.[$i] | ltrimstr(":") | split(" ")) as $m
+      | {path: .[$i + 1], from: $m[0], to: $m[1], old: $m[2], new: $m[3], status: $m[4]}]') || return 1
+  # A working tree file has no blob id in the diff (all zeros), so the only
+  # way to know whether one whose mode changed kept its content is to hash it.
+  # Only those are hashed, which is rarely more than a handful.
+  mapfile -d '' flip < <(jq -j '.[] | select(.status == "M" and .from != .to
+    and ([.from, .to] | all(. == "100644" or . == "100755")) and (.new | test("^0+$"))) | .path + "\u0000"' <<<"$raw")
+  if ((${#flip[@]})); then
+    hashes=$(git -C "$dir" hash-object -- "${flip[@]}" 2>/dev/null) || hashes=""
+  fi
+  jq -c --arg h "$hashes" --args '
+    ([$ARGS.positional, ($h | split("\n") | map(select(length > 0)))]
+     | if (.[0] | length) == (.[1] | length) then [transpose[] | {(.[0]): .[1]}] | add // {} else {} end) as $now
+    | map(select(
+        (.status == "M" and .from != .to
+         and ([.from, .to] | all(. == "100644" or . == "100755"))
+         and (if (.new | test("^0+$")) then $now[.path] == .old else .new == .old end)) | not)
+      | .path)' "${flip[@]}" <<<"$raw"
 }
 
 # room_written <top> <wrote file> — of the files the hook saw this session
@@ -1219,8 +1250,9 @@ _room_hook_commit() {
   (($(now_epoch) - ct < 300)) || return 0
   [[ $(cat "$ROOM_CACHE/sessions/$sid.commit" 2>/dev/null) != "$sha" ]] || return 0
   _room_hook_text_ok "$subject" || { log "commit $sha not sent: its subject did not pass the screen"; return 0; }
-  paths=$(git -C "$dir" diff-tree --root --no-commit-id --name-only -r -z "$sha" 2>/dev/null |
-    jq -Rsc --argjson max "$ROOM_PATHS_MAX" 'split("\u0000") | map(select(length > 0)) | .[:$max]') || paths='[]'
+  paths=$(room_content_paths "$dir" diff-tree --root --no-commit-id -r "$sha" |
+    jq -c --argjson max "$ROOM_PATHS_MAX" '.[:$max]') || paths='[]'
+  [[ -n $paths ]] || paths='[]'
   _room_post_quiet "$agent" commit "$(jq -nc --arg r "$repo" --arg b "$branch" --arg s "$sha" --arg j "$subject" \
     --argjson p "$paths" '{repo: $r, branch: $b, sha: $s, subject: $j, paths: $p}')" &&
     printf '%s\n' "$sha" >"$ROOM_CACHE/sessions/$sid.commit"
