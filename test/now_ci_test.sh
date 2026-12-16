@@ -98,6 +98,19 @@ r=$(ci unknown)
 check "unknown state" "$(field .state "$r")" '"unknown"'
 check "unknown read" "$(field .read "$r")" 3
 check "unknown last green" "$(field .last_green "$r")" null
+check "unknown text" "$(jq -r -L lib 'include "now"; _now_trunk_text(false)' <<<"$r")" \
+  "unknown at $(sha u2 | cut -c1-7): no settled check in the 3 commits read"
+
+# The same history with no check run and no status on any commit: the repo
+# reports no CI to GitHub, which is said as such and not as unknown.
+r=$(ci noci)
+check "no-ci state" "$(field .state "$r")" '"no-ci"'
+check "no-ci read" "$(field .read "$r")" 3
+check "no-ci nothing red or green" "$(field '[.first_red, .last_green, .failing, .flips]' "$r")" '[null,null,[],0]'
+check "no-ci text" "$(jq -r -L lib 'include "now"; _now_trunk_text(false)' <<<"$r")" \
+  "no CI reported on GitHub: none of the 3 commits read carries a check or a status, so trunk health cannot be read"
+# A check filter that matches nothing is still CI that ran: unknown, not no-ci.
+check "a filter matching nothing stays unknown" "$(field .state "$(ci unknown '["nope"]')")" '"unknown"'
 
 # A rollup that failed past the 30 checks read is red and says where.
 r=$(ci beyond)
