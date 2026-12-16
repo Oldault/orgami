@@ -48,8 +48,8 @@ cut to 2,000 characters; `paths` to 300 entries.
 |---|---|---|
 | `session.start` | hook | `repo`, `branch`, `cwd` (basename only), `title?` |
 | `intent` | agent (tool) or CLI | `text`: what this session is doing, one line |
-| `files` | hook | `repo`, `branch`, `paths`: the whole current set (replaces the last one) |
-| `commit` | hook | `repo`, `branch`, `sha`, `subject`, `paths` |
+| `files` | hook | `repo`, `branch`, `paths`: the whole current set (replaces the last one): tracked files whose content differs from HEAD, staged or not, plus the untracked files the session wrote through Edit or Write. A change of mode alone is not in it |
+| `commit` | hook | `repo`, `branch`, `sha`, `subject`, `paths` (not those whose mode alone changed) |
 | `push` | hook | `repo`, `branch`, `sha` |
 | `pr` | hook | `repo`, `number`, `url`, `title`, `draft` |
 | `status` | hook or agent | `state`: `working`, `waiting`, `blocked`, `idle`, `done`; `reason?` |
@@ -71,7 +71,10 @@ that agent's `watch` wakes on its `thread.open`.
 
 A lane is the fold of an agent's events: the last `session.start`, `intent`,
 `files`, `status`, its commits, pushes and pull requests. A lane is **live** from
-`session.start` until `session.end` or 6 hours without an event.
+`session.start` until `session.end` or 6 hours without an event. A `session.end`
+from an agent with no lane opens none, and `/api/state` leaves out an ended lane
+that never named a repository and has nothing to show (no intent, files,
+commits, pushes, pull requests or status reason).
 
 ## Collisions
 
@@ -228,8 +231,8 @@ per terminal, so a person's commands make one lane.
 | SessionStart | | `session.start`, and one line of context: the room, the live lanes, the unread counts and thread subjects, then what to do (an intent before the first edit, unless already sent; `orgami room watch` in the background) |
 | PostToolUse | Edit, Write, MultiEdit, NotebookEdit | `files`: the whole set, at most once per 20 s per session |
 | PostToolUse | Bash | `commit`, `push` or `pr` after `git commit`, `git push` or `gh pr create` |
-| Stop | | `files` if a save was held back, then `status idle` |
-| SessionEnd | | `files` if held back, then `session.end` |
+| Stop | | `files` if a save was held back, then `status idle`; nothing for a session the hook never placed in a checkout |
+| SessionEnd | | `files` if held back, then `session.end`; nothing for a session the hook never placed in a checkout |
 | PreToolUse | Edit, Write, MultiEdit, NotebookEdit, Bash | the declare gate (below); then, for an edit, a context line naming an unread collision thread that lists the file, and the other agent |
 
 Every hook says nothing and sends nothing without a stored token, or in a
