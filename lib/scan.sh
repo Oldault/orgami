@@ -703,6 +703,22 @@ scan_list_included() {
   rm -f "$out.nd"
 }
 
+# scan_trace <exit status> — how the last scan of this company ended, in
+# cache/scan.json, for `orgami doctor`. graph.json only changes when a scan
+# succeeds, so a map that stopped updating looks exactly like one nobody has
+# rescanned; this is the difference. Written only by a scan that held the lock
+# (SCAN_TRACING), so a second scan refused at the door does not overwrite the
+# record of the one running. The die message is on stderr, or in the journal
+# for the timer, and is not kept here; the status says interrupted or failed.
+scan_trace() {
+  local st=$1 f="$DIR/cache/scan.json"
+  [[ ${SCAN_TRACING:-0} == 1 ]] || return 0
+  SCAN_TRACING=0
+  jq -n --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --argjson st "$st" --arg only "${SCAN_ONLY-}" \
+    '{at: $at, ok: ($st == 0), status: $st} + (if $only == "" then {} else {only: $only} end)' \
+    >"$f.tmp.$$" 2>/dev/null && mv "$f.tmp.$$" "$f" || rm -f "$f.tmp.$$"
+}
+
 # Writes <file> from <tmp> only when jq agrees it is <test>, so a failed run
 # never leaves a file the next one parses. The copy is staged beside <file>
 # because the temp dir may be another file system, where mv is not atomic.
@@ -737,10 +753,11 @@ cmd_scan() {
 
   # Everything this run writes outside the map lives here, and goes on any exit.
   SCAN_TMP=$(mktemp -d)
-  SCAN_XPID="" SCAN_STAGE="" SCAN_LOCK=""
-  trap 'rm -rf "$SCAN_TMP" ${SCAN_STAGE:+"$SCAN_STAGE"} ${SCAN_LOCK:+"$SCAN_LOCK"}' EXIT
+  SCAN_XPID="" SCAN_STAGE="" SCAN_LOCK="" SCAN_TRACING=0 SCAN_ONLY=$only
+  trap 'scan_trace $?; rm -rf "$SCAN_TMP" ${SCAN_STAGE:+"$SCAN_STAGE"} ${SCAN_LOCK:+"$SCAN_LOCK"}' EXIT
   trap scan_interrupt INT TERM
   scan_lock
+  SCAN_TRACING=1
 
   local repos="$DIR/cache/repos/list.json" err="$SCAN_TMP/gh.err"
   log "listing repos in $ORG"
@@ -936,6 +953,7 @@ cmd_scan() {
   scan_commit "$newp" "$profiles" 'type == "array"'
   scan_depth_edges
 
+  scan_trace 0
   rm -rf "$SCAN_TMP" "$SCAN_LOCK"
   trap - EXIT INT TERM
   echo "$out  ($(jq '.nodes | length' "$out") nodes, $(jq '.edges | length' "$out") edges)"

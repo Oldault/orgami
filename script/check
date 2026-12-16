@@ -197,6 +197,14 @@ scan_graph() {
 # The docs repo holds orgami's own output. A dedicated one is never mapped; one
 # that is also code and named in include is, minus its docs_path folder, so the
 # map never cites itself. Stub gh that clones local repositories.
+# A map that stopped updating because every scan dies reads, from graph.json
+# alone, as a map a few days old. Doctor reads the trace the scan leaves and
+# says the last one failed. Stub gh, temp HOME.
+doctor_map() {
+  ./test/doctor_map_test.sh </dev/null >/dev/null
+  echo "doctor-map: stale past seven days, a failed or interrupted last scan said with its time and the command"
+}
+
 scan_docs_repo() {
   ./test/scan_docs_repo_test.sh </dev/null >/dev/null
   echo "scan-docs-repo: a dedicated docs repo skipped, one that is also code mapped without the map in it"
@@ -858,6 +866,7 @@ CHECKS=(
   --coupling:coupling
   --scan-graph:scan_graph
   --scan-docs-repo:scan_docs_repo
+  --doctor-map:doctor_map
   --update:update
   --publish:publish
   --notes:notes

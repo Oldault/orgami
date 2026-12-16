@@ -325,7 +325,7 @@ doctor_checks() {
   fi
 
   # --- the company and its map
-  local company="" cdir org gen age
+  local company="" cdir org
   company=${ORGAMI_COMPANY:-}
   [[ -n $company ]] || company=$(jq -r '.default // empty' "$ORGAMI_HOME/config.json" 2>/dev/null || true)
   if [[ -z $company ]]; then
@@ -342,19 +342,7 @@ doctor_checks() {
     else
       doc_add company 1 0 "$company (github.com/$org)"
       doctor_gh_account "$company" "$cdir" "$org" "${account:-}"
-      gen=$(jq -r '.generated // empty' "$cdir/map/graph.json" 2>/dev/null || true)
-      if [[ -z $gen ]]; then
-        doc_add map 0 0 "no map yet for $company" "orgami scan"
-      else
-        age=$(jq -rn --arg g "$gen" '(now - ($g | fromdateiso8601)) / 86400 | floor' 2>/dev/null || echo "")
-        if [[ -z $age ]]; then
-          doc_add map 1 0 "generated $gen"
-        elif ((age > 7)); then
-          doc_add map 0 0 "generated $gen, $age days ago — stale" "orgami scan"
-        else
-          doc_add map 1 0 "generated $gen, $age day(s) ago"
-        fi
-      fi
+      doctor_map "$company" "$cdir"
     fi
   fi
 
@@ -362,6 +350,46 @@ doctor_checks() {
     doc_add "auto-update" 1 0 "on — both clones move once a day from the session hook"
   else
     doc_add "auto-update" 1 0 "off (ORGAMI_AUTOUPDATE=0 or \"auto_update\": false) — run orgami update by hand"
+  fi
+}
+
+# doctor_map <company> <dir> — how old the map is, and whether the scan that
+# should have replaced it failed. graph.json changes only when a scan succeeds,
+# so a scan that keeps dying leaves a map that reads as merely a few days old;
+# cache/scan.json, which every scan that held the lock writes on its way out,
+# is what tells the two apart.
+#
+# Stale means more than seven whole days. The weekly timer rescans every
+# Friday, so the map from the last good run is up to seven days old just before
+# the next one; the one day beyond that covers a machine that was off on Friday
+# and runs the missed timer (Persistent=true) when it next boots.
+doctor_map() {
+  local company=$1 cdir=$2 gen age ago="" last
+  gen=$(jq -r '.generated // empty' "$cdir/map/graph.json" 2>/dev/null || true)
+  # "the last scan, 2026-12-15 09:12 UTC, failed (exit 1)" — empty when it did not.
+  last=$(jq -r 'select(.ok == false)
+    | "the last scan" + (if (.only // "") != "" then " (--only \(.only))" else "" end)
+      + ", " + (.at // "at an unknown time" | sub("T"; " ") | sub(":[0-9]{2}Z$"; " UTC")) + ", "
+      + (if .status == 130 then "was interrupted" else "failed (exit \(.status // "?"))" end)' \
+    "$cdir/cache/scan.json" 2>/dev/null || true)
+  if [[ -z $gen ]]; then
+    doc_add map 0 0 "no map yet for $company${last:+ — $last}" "orgami scan${last:+ — it says why it stops}"
+    return 0
+  fi
+  age=$(jq -rn --arg g "$gen" '(now - ($g | fromdateiso8601)) / 86400 | floor' 2>/dev/null || echo "")
+  case $age in
+    "") ;;
+    0) ago=", today" ;;
+    1) ago=", 1 day ago" ;;
+    *) ago=", $age days ago" ;;
+  esac
+  if [[ -n $last ]]; then
+    doc_add map 0 0 "generated $gen$ago — $last, so this is the map from before it" \
+      "orgami scan — it says why it stops"
+  elif [[ -n $age ]] && ((age > 7)); then
+    doc_add map 0 0 "generated $gen$ago — stale, older than the weekly scan allows" "orgami scan"
+  else
+    doc_add map 1 0 "generated $gen$ago"
   fi
 }
 
