@@ -836,6 +836,15 @@ room_cli() {
   echo "room-cli: token on stdin only, screened before any request, inbox read once, watch wakes once and retries, deploy --dry-run runs nothing"
 }
 
+# The board is what the room's page shows besides the floor, so what is pinned
+# is the body each kind sends, that a draft or a note failing the screen never
+# goes, that an oversize body is cut and a refusal never fails the run, and
+# that the session-start hook sends it at most every half hour.
+room_board() {
+  ./test/room_board_test.sh </dev/null >/dev/null
+  echo "room-board: one body per kind, drafts and screened notes never sent, oversize cut, refusal exit 0, dry run posts nothing, hook throttled to 30 min"
+}
+
 # The room's hooks run on every tool call, so what is pinned is silence when
 # there is no room, posts detached (each hook under 100 ms), files debounced
 # with the last set never lost, edit reminders from the cache only, and a
@@ -941,6 +950,7 @@ CHECKS=(
   --room:room_check
   --room-cli:room_cli
   --room-hooks:room_hooks
+  --room-board:room_board
 )
 
 # Generated from the registry, four flags to a line, so the usage block cannot
