@@ -290,6 +290,8 @@ autonote() {
   echo "autonote: subagent transcripts skipped, draft ids ASCII and never colliding, a note on the NOTE: line kept, every outcome logged, a capped session read later"
   ./test/autonote_reliable_test.sh </dev/null >/dev/null
   echo "autonote: a long transcript does not end the sweep, a checkout that turned autonote off is not read, every reading logged, a failed model call and a crash included, a capped or failed session queued and read once by a later sweep"
+  ./test/autonote_doctor_test.sh </dev/null >/dev/null
+  echo "autonote: doctor reports the last outcome and the week, warns on silence and on failure, names an opted-out checkout"
 }
 
 # The recaps tab labels every recap by its first heading, and a recap with no
