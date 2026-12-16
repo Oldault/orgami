@@ -14,6 +14,7 @@ import { selectInbox, inboxCursor, INBOX_KINDS } from "./logic/inbox.js";
 import { rateDecision, pivotOffset, RATE_LIMIT, RATE_WINDOW_MS } from "./logic/rate.js";
 import { parseMembers, memberLogin, newToken, hashToken, randomId } from "./logic/auth.js";
 import { sniffImage, AVATAR_MAX } from "./logic/avatars.js";
+import { validateBoard, boardDecision, isoMs, BOARD_KINDS, BOARD_MAX } from "./logic/board.js";
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS events (
@@ -66,6 +67,13 @@ CREATE TABLE IF NOT EXISTS tokens (
   label TEXT,
   created_at TEXT NOT NULL,
   last_used_ms INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS boards (
+  kind TEXT PRIMARY KEY,
+  generated_ms INTEGER NOT NULL,
+  by TEXT NOT NULL,
+  at_ms INTEGER NOT NULL,
+  body TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS meta (
   k TEXT PRIMARY KEY,
@@ -139,6 +147,10 @@ export class Room extends DurableObject {
       if (!who.person) return fail(403, "tokens are managed by a signed-in person on the floor, not with a token");
       return m === "POST" ? this.createToken(request, who) : this.listTokens(who);
     }
+    if (pathname === "/api/board" && m === "POST") return this.postBoard(request, who);
+    if (pathname === "/api/board" && m === "GET") return this.boards();
+    const board = /^\/api\/board\/([a-z]{1,20})$/.exec(pathname);
+    if (board && m === "GET") return this.board(board[1]);
     const pic = /^\/api\/avatars\/([A-Za-z0-9-]{1,39})$/.exec(pathname);
     if (pic && m === "GET") return this.avatar(pic[1], url);
     if (pic && m === "PUT") return this.setAvatar(pic[1], request);
@@ -607,6 +619,66 @@ export class Room extends DurableObject {
     } catch {
       // Already closed by the runtime's own reply; nothing left to do.
     }
+  }
+
+  // ---- the board ---------------------------------------------------------
+
+  // Only an agent's token publishes: the board is what orgami derived on a
+  // machine, and a person on the floor has nothing to derive it from.
+  async postBoard(request, who) {
+    if (who.kind !== "agent") return fail(403, "the board is published by `orgami room board` with an agent token, not from the floor");
+    const body = await readJson(request, BOARD_MAX, `the body is over ${BOARD_MAX} bytes: the room keeps boards up to 512 KiB`);
+    if (body instanceof Response) return body;
+    const now = Date.now();
+    const v = validateBoard(body, now);
+    if (v.error) return fail(v.status, v.error);
+    const generated = isoMs(v.generatedMs);
+    const stored = this.rows("SELECT generated_ms, at_ms FROM boards WHERE kind = ?", v.kind)[0] ?? null;
+    const d = boardDecision({ stored, generatedMs: v.generatedMs, nowMs: now });
+    if (d.kept) return json({ kind: v.kind, generated, stored: false, kept: d.kept });
+    if (d.retry_after) {
+      return fail(
+        429,
+        `the ${v.kind} board was replaced less than 10 s ago: wait ${d.retry_after} s, and publish when the output changes`,
+        { retry_after: d.retry_after },
+        { "retry-after": String(d.retry_after) },
+      );
+    }
+    this.sql.exec(
+      `INSERT INTO boards (kind, generated_ms, by, at_ms, body) VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT (kind) DO UPDATE SET generated_ms = excluded.generated_ms, by = excluded.by, at_ms = excluded.at_ms, body = excluded.body`,
+      v.kind, v.generatedMs, who.login, now, JSON.stringify(v.data),
+    );
+    // A notice, not the board: a floor fetches the kind it shows, and the
+    // event log never carries a snapshot that the next one replaces.
+    const msg = JSON.stringify({ type: "board", kind: v.kind, generated, by: who.login });
+    for (const ws of this.ctx.getWebSockets()) {
+      try {
+        ws.send(msg);
+      } catch {
+        // closing; webSocketClose tidies it
+      }
+    }
+    return json({ kind: v.kind, generated, stored: true });
+  }
+
+  boardView(row) {
+    return { generated: isoMs(row.generated_ms), by: row.by, at: isoMs(row.at_ms), data: JSON.parse(row.body) };
+  }
+
+  boards() {
+    const out = Object.fromEntries(BOARD_KINDS.map((k) => [k, null]));
+    for (const row of this.rows("SELECT kind, generated_ms, by, at_ms, body FROM boards")) {
+      if (row.kind in out) out[row.kind] = this.boardView(row);
+    }
+    return json({ boards: out });
+  }
+
+  board(kind) {
+    if (!BOARD_KINDS.includes(kind)) return fail(404, `no board ${kind}: the kinds are ${BOARD_KINDS.join(", ")}`);
+    const row = this.rows("SELECT kind, generated_ms, by, at_ms, body FROM boards WHERE kind = ?", kind)[0];
+    if (!row) return fail(404, `no ${kind} board yet: it appears once \`orgami room board\` publishes one`);
+    return json(this.boardView(row));
   }
 
   // ---- tokens ------------------------------------------------------------

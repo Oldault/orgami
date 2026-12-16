@@ -13,12 +13,16 @@ export function fail(status, error, extra = {}, headers = {}) {
 
 export const MAX_BODY = 64 * 1024;
 
-// The parsed JSON body, or a Response to return as is.
-export async function readJson(request) {
+const TOO_BIG = `the body is over ${MAX_BODY} bytes: send one event at a time, with text under 2,000 characters`;
+
+// The parsed JSON body, or a Response to return as is. The size is counted in
+// bytes, as the limit is stated, before anything is parsed.
+export async function readJson(request, max = MAX_BODY, tooBig = TOO_BIG) {
   const declared = Number(request.headers.get("content-length") ?? 0);
-  if (declared > MAX_BODY) return fail(413, `the body is over ${MAX_BODY} bytes: send one event at a time, with text under 2,000 characters`);
-  const raw = await request.text();
-  if (raw.length > MAX_BODY) return fail(413, `the body is over ${MAX_BODY} bytes: send one event at a time, with text under 2,000 characters`);
+  if (declared > max) return fail(413, tooBig);
+  const bytes = await request.arrayBuffer();
+  if (bytes.byteLength > max) return fail(413, tooBig);
+  const raw = new TextDecoder().decode(bytes);
   if (!raw) return {};
   try {
     return JSON.parse(raw);
