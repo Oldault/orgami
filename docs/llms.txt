@@ -28,6 +28,7 @@ orgami's own claude calls run with `--tools ""`, `--setting-sources ""` and `--s
 
 ## Docs
 
+- [All docs as web pages](https://orgami.dev/docs): every page below rendered as HTML
 - [Trying orgami](https://orgami.dev/testing.md): install, a fifteen-minute script, what to report, a Claude Code prompt
 - [Other agents](https://orgami.dev/agents.md): the plugin, MCP tools, headless rules, Cursor, AGENTS.md
 - [Installing by hand](https://orgami.dev/install.md): dependencies per platform, the plugin, uninstall
@@ -36,6 +37,12 @@ orgami's own claude calls run with `--tools ""`, `--setting-sources ""` and `--s
 - [Playbooks](https://orgami.dev/playbooks.md): recurring work and the procedure it writes
 - [The page](https://orgami.dev/web.md): `orgami web`
 - [Layout](https://orgami.dev/layout.md): every file and the state it keeps
+
+## Questions
+
+- [orgami vs Backstage](https://orgami.dev/backstage-alternative.md): what each reads, what each costs to run, when to pick which
+- [Context across repos for coding agents](https://orgami.dev/give-claude-code-context-across-repos.md): giving Claude Code, Cursor or Codex the rest of the organization
+- [Mapping dependencies between repositories](https://orgami.dev/map-dependencies-between-repos.md): which repos talk to which, from committed files
 
 ## Optional
 
