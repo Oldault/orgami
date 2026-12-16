@@ -1,0 +1,530 @@
+{
+  "boards": {
+    "now": {
+      "generated": "2026-12-16T09:50:40Z",
+      "by": "mayao",
+      "at": "2026-12-16T09:50:40Z",
+      "data": {
+        "header": {
+          "company": "lantern",
+          "org": "lanternhq",
+          "generated": "2026-12-16T09:50:40Z",
+          "age_seconds": 0,
+          "age": "0 min",
+          "stale": false,
+          "max_age_minutes": 10,
+          "idle_days": 7,
+          "files_unread": 0,
+          "window": {
+            "since": "2026-12-14T09:50:40Z",
+            "since_text": "14 Dec 10:50",
+            "hours": 48
+          },
+          "sources": [
+            "GitHub"
+          ],
+          "repos": [
+            {
+              "repo": "lantern",
+              "prs": 2,
+              "branches": 2
+            },
+            {
+              "repo": "website",
+              "prs": 1,
+              "branches": 0
+            }
+          ],
+          "filters": {
+            "repo": null,
+            "zone": null,
+            "mine": false
+          },
+          "multi_repo": true
+        },
+        "trunks": [
+          {
+            "repo": "lantern",
+            "branch": "main",
+            "state": "green",
+            "deploy": false,
+            "head": {
+              "sha": "8c1f2e94b07d5a3c6e2f1b0a9d8c7e6f5a4b3c2d",
+              "url": "https://github.com/lanternhq/lantern/commit/8c1f2e94b07d5a3c6e2f1b0a9d8c7e6f5a4b3c2d",
+              "date": "2026-12-16T08:48:47Z"
+            },
+            "first_red": null,
+            "last_green": {
+              "sha": "8c1f2e94b07d5a3c6e2f1b0a9d8c7e6f5a4b3c2d"
+            },
+            "unchecked_between": 0,
+            "failing": [],
+            "flips": 0,
+            "read": 30,
+            "merged_by_name": null
+          },
+          {
+            "repo": "website",
+            "branch": "main",
+            "state": "no-ci",
+            "deploy": false,
+            "head": {
+              "sha": "41d0b7a2c9e8f6d5b4a3c2e1f0a9b8c7d6e5f4a3",
+              "url": "https://github.com/lanternhq/website/commit/41d0b7a2c9e8f6d5b4a3c2e1f0a9b8c7d6e5f4a3",
+              "date": "2026-12-15T16:10:00Z"
+            },
+            "first_red": null,
+            "last_green": null,
+            "unchecked_between": 0,
+            "failing": [],
+            "flips": 0,
+            "read": 12,
+            "merged_by_name": null
+          }
+        ],
+        "limits": [
+          "Work that was never pushed is not visible."
+        ],
+        "groups": [
+          {
+            "zone": "src/router",
+            "work": [
+              {
+                "id": "pr:lantern#41",
+                "type": "pr",
+                "repo": "lantern",
+                "number": 41,
+                "url": "https://github.com/lanternhq/lantern/pull/41",
+                "branch": "feat/router-cache",
+                "base": "main",
+                "author": "mayao",
+                "author_name": "Maya Oduya",
+                "draft": false,
+                "unrelated": false,
+                "kind": "peer",
+                "age": "3 h",
+                "files": [
+                  "src/router/compile.ts",
+                  "src/router/cache.ts",
+                  "src/router/index.ts"
+                ],
+                "cold_files": [],
+                "files_total": 4,
+                "files_truncated": false,
+                "files_unread": false,
+                "declarations": [],
+                "quoted": {
+                  "author": "mayao",
+                  "date": "2026-12-15T17:02:35Z",
+                  "url": "https://github.com/lanternhq/lantern/pull/41",
+                  "title": "Cache compiled routes per app, so a cold start skips the regex build",
+                  "body": ""
+                },
+                "zone": "src/router",
+                "zone_from": "path",
+                "extra_zones": [],
+                "order": 0,
+                "mine": false,
+                "same_files": [],
+                "ref": "#41"
+              },
+              {
+                "id": "branch:lantern:fix/trailing-slash",
+                "type": "branch",
+                "repo": "lantern",
+                "number": null,
+                "url": "https://github.com/lanternhq/lantern/compare/main...fix%2Ftrailing-slash",
+                "branch": "fix/trailing-slash",
+                "base": "main",
+                "author": "tbrandt",
+                "author_name": "Tom Brandt",
+                "draft": false,
+                "unrelated": false,
+                "kind": "peer",
+                "age": "21 h",
+                "files": [
+                  "src/router/match.ts"
+                ],
+                "cold_files": [],
+                "files_total": 1,
+                "files_truncated": false,
+                "files_unread": false,
+                "declarations": [],
+                "quoted": null,
+                "zone": "src/router",
+                "zone_from": "path",
+                "extra_zones": [],
+                "order": 0,
+                "mine": false,
+                "same_files": [],
+                "ref": "fix/trailing-slash"
+              }
+            ]
+          },
+          {
+            "zone": "docs",
+            "work": [
+              {
+                "id": "pr:lantern#39",
+                "type": "pr",
+                "repo": "lantern",
+                "number": 39,
+                "url": "https://github.com/lanternhq/lantern/pull/39",
+                "branch": "docs/middleware-order",
+                "base": "main",
+                "author": "tbrandt",
+                "author_name": "Tom Brandt",
+                "draft": true,
+                "unrelated": false,
+                "kind": "peer",
+                "age": "2 d",
+                "files": [
+                  "docs/middleware.md",
+                  "docs/routing.md"
+                ],
+                "cold_files": [],
+                "files_total": 2,
+                "files_truncated": false,
+                "files_unread": false,
+                "declarations": [],
+                "quoted": {
+                  "author": "tbrandt",
+                  "date": "2026-12-15T17:02:35Z",
+                  "url": "https://github.com/lanternhq/lantern/pull/39",
+                  "title": "docs: say which middleware runs first",
+                  "body": ""
+                },
+                "zone": "docs",
+                "zone_from": "path",
+                "extra_zones": [],
+                "order": 0,
+                "mine": false,
+                "same_files": [],
+                "ref": "#39"
+              }
+            ]
+          },
+          {
+            "zone": "website",
+            "work": [
+              {
+                "id": "pr:website#12",
+                "type": "pr",
+                "repo": "website",
+                "number": 12,
+                "url": "https://github.com/lanternhq/website/pull/12",
+                "branch": "og-images",
+                "base": "main",
+                "author": "mayao",
+                "author_name": "Maya Oduya",
+                "draft": false,
+                "unrelated": false,
+                "kind": "peer",
+                "age": "6 h",
+                "files": [
+                  "app/og/route.tsx",
+                  "app/layout.tsx"
+                ],
+                "cold_files": [],
+                "files_total": 2,
+                "files_truncated": false,
+                "files_unread": false,
+                "declarations": [],
+                "quoted": {
+                  "author": "mayao",
+                  "date": "2026-12-15T17:02:35Z",
+                  "url": "https://github.com/lanternhq/website/pull/12",
+                  "title": "Build OG images at deploy instead of per request",
+                  "body": ""
+                },
+                "zone": "website",
+                "zone_from": "path",
+                "extra_zones": [],
+                "order": 0,
+                "mine": false,
+                "same_files": [],
+                "ref": "#12"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "map": {
+      "generated": "2026-12-14T09:30:00Z",
+      "by": "tbrandt",
+      "at": "2026-12-14T09:30:00Z",
+      "data": {
+        "graph": {
+          "company": "lantern",
+          "org": "lanternhq",
+          "generated": "2026-12-14T09:30:00Z",
+          "nodes": [
+            {
+              "id": "repo:lantern",
+              "kind": "repo",
+              "name": "lantern",
+              "meta": {
+                "language": "TypeScript",
+                "description": "A small web framework: routes, middleware, adapters",
+                "private": false,
+                "url": "https://github.com/lanternhq/lantern"
+              }
+            },
+            {
+              "id": "repo:website",
+              "kind": "repo",
+              "name": "website",
+              "meta": {
+                "language": "TypeScript",
+                "description": "lantern.dev, the docs and the playground",
+                "private": false,
+                "url": "https://github.com/lanternhq/website"
+              }
+            },
+            {
+              "id": "lang:TypeScript",
+              "kind": "lang",
+              "name": "TypeScript",
+              "meta": {}
+            },
+            {
+              "id": "service:postgres",
+              "kind": "service",
+              "name": "postgres",
+              "meta": {}
+            },
+            {
+              "id": "service:redis",
+              "kind": "service",
+              "name": "redis",
+              "meta": {}
+            },
+            {
+              "id": "tool:docker",
+              "kind": "tool",
+              "name": "docker",
+              "meta": {}
+            },
+            {
+              "id": "host:registry.npmjs.org",
+              "kind": "host",
+              "name": "registry.npmjs.org",
+              "meta": {}
+            },
+            {
+              "id": "host:api.lantern.dev",
+              "kind": "host",
+              "name": "api.lantern.dev",
+              "meta": {}
+            },
+            {
+              "id": "vendor:cloudflare",
+              "kind": "vendor",
+              "name": "Cloudflare",
+              "meta": {}
+            },
+            {
+              "id": "vendor:posthog",
+              "kind": "vendor",
+              "name": "PostHog",
+              "meta": {}
+            },
+            {
+              "id": "vendor:resend",
+              "kind": "vendor",
+              "name": "Resend",
+              "meta": {}
+            }
+          ],
+          "edges": [
+            {
+              "from": "repo:lantern",
+              "to": "lang:TypeScript",
+              "kind": "written-in",
+              "evidence": "",
+              "confidence": "extracted",
+              "signal": null
+            },
+            {
+              "from": "repo:lantern",
+              "to": "service:postgres",
+              "kind": "depends-on",
+              "evidence": "test/docker-compose.yml:4",
+              "confidence": "extracted",
+              "signal": null
+            },
+            {
+              "from": "repo:lantern",
+              "to": "service:redis",
+              "kind": "depends-on",
+              "evidence": "test/docker-compose.yml:11",
+              "confidence": "extracted",
+              "signal": null
+            },
+            {
+              "from": "repo:lantern",
+              "to": "tool:docker",
+              "kind": "uses",
+              "evidence": "test/docker-compose.yml",
+              "confidence": "extracted",
+              "signal": null
+            },
+            {
+              "from": "repo:lantern",
+              "to": "host:registry.npmjs.org",
+              "kind": "reaches",
+              "evidence": ".github/workflows/release.yml:38",
+              "confidence": "extracted",
+              "signal": null
+            },
+            {
+              "from": "repo:website",
+              "to": "repo:lantern",
+              "kind": "depends-on",
+              "evidence": "package.json:21",
+              "confidence": "extracted",
+              "signal": null
+            },
+            {
+              "from": "repo:website",
+              "to": "vendor:cloudflare",
+              "kind": "uses",
+              "evidence": "wrangler.toml:1",
+              "confidence": "extracted",
+              "signal": null
+            },
+            {
+              "from": "repo:website",
+              "to": "vendor:posthog",
+              "kind": "uses",
+              "evidence": "app/analytics.ts:3",
+              "confidence": "extracted",
+              "signal": null
+            },
+            {
+              "from": "repo:website",
+              "to": "vendor:resend",
+              "kind": "uses",
+              "evidence": "app/newsletter/send.ts:9",
+              "confidence": "extracted",
+              "signal": null
+            },
+            {
+              "from": "repo:website",
+              "to": "host:api.lantern.dev",
+              "kind": "reaches",
+              "evidence": ".env.example:4",
+              "confidence": "extracted",
+              "signal": null
+            },
+            {
+              "from": "repo:website",
+              "to": "lang:TypeScript",
+              "kind": "written-in",
+              "evidence": "",
+              "confidence": "extracted",
+              "signal": null
+            }
+          ]
+        },
+        "repos": [
+          {
+            "name": "lantern",
+            "meta": {
+              "language": "TypeScript",
+              "description": "A small web framework: routes, middleware, adapters",
+              "private": false,
+              "url": "https://github.com/lanternhq/lantern"
+            },
+            "frameworks": [
+              "Vitest"
+            ],
+            "commands": {
+              "scripts": {
+                "test": "vitest run"
+              },
+              "package_manager": "npm",
+              "evidence": {
+                "test": "package.json:9"
+              }
+            }
+          },
+          {
+            "name": "website",
+            "meta": {
+              "language": "TypeScript",
+              "description": "lantern.dev, the docs and the playground",
+              "private": false,
+              "url": "https://github.com/lanternhq/website"
+            },
+            "frameworks": [
+              "Next.js"
+            ],
+            "commands": {
+              "scripts": {
+                "dev": "next dev"
+              },
+              "package_manager": "npm",
+              "evidence": {
+                "dev": "package.json:6"
+              }
+            }
+          }
+        ]
+      }
+    },
+    "notes": {
+      "generated": "2026-12-16T07:20:00Z",
+      "by": "mayao",
+      "at": "2026-12-16T07:20:00Z",
+      "data": {
+        "notes": [
+          {
+            "id": "20261216-071200-mayao-route-cache-cold-start",
+            "author": "mayao",
+            "date": "2026-12-16T07:12:00Z",
+            "repo": "lantern",
+            "topic": "route-cache",
+            "tags": [
+              "gotcha"
+            ],
+            "body": "The route cache is keyed by app instance, not by path list. Two apps built from the same routes still compile twice; that is on purpose, since middleware order can differ between them.\nClear it in tests with resetRouteCache(), or the second test reads the first one's routes."
+          },
+          {
+            "id": "20261215-153000-tbrandt-adding-an-adapter",
+            "author": "tbrandt",
+            "date": "2026-12-15T15:30:00Z",
+            "repo": "lantern",
+            "topic": "adding-an-adapter",
+            "tags": [
+              "pattern"
+            ],
+            "body": "Adding a runtime adapter: 1) copy src/adapters/node.ts and keep the same three exports; 2) add the runtime to the matrix in .github/workflows/test.yml; 3) one row in docs/adapters.md. The adapter test in test/adapters/ runs against every entry of that matrix, so a new adapter gets it for free."
+          },
+          {
+            "id": "20261214-101500-mayao-og-images-at-deploy",
+            "author": "mayao",
+            "date": "2026-12-14T10:15:00Z",
+            "repo": "website",
+            "topic": "og-images",
+            "tags": [
+              "decision"
+            ],
+            "body": "OG images are built at deploy, not per request: per-request rendering timed out on the free plan above 40 docs pages."
+          }
+        ]
+      }
+    },
+    "report": {
+      "generated": "2026-12-16T06:00:00Z",
+      "by": "tbrandt",
+      "at": "2026-12-16T06:00:00Z",
+      "data": {
+        "week": "2026-W50",
+        "url": null,
+        "markdown": "# Week 50\n\nSeven pull requests merged across two repositories, all by people; one went in without a review.\n\n## What shipped\n\n- **Router**: matching ignores a trailing slash again ([lanternhq/lantern#37](https://github.com/lanternhq/lantern/pull/37)).\n- **Website**: the playground loads the current release, not `latest` from the CDN ([lanternhq/website#10](https://github.com/lanternhq/website/pull/10)).\n- *Docs*: the adapter page lists Bun.\n\n## Still open\n\n1. lantern#41, route caching, waiting on a review since Tuesday.\n2. lantern#39, a draft.\n\n> Numbers come from the merged pull requests; work that was never pushed is not in them.\n"
+      }
+    }
+  }
+}

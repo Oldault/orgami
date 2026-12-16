@@ -12,6 +12,7 @@ import { createPane } from "./thread.js";
 import { createComposer } from "./composer.js";
 import { api, history as loadHistory, connectLive, ApiError } from "./live.js";
 import { createConnect } from "./connect.js";
+import { createBoard } from "./board.js";
 
 const params = new URLSearchParams(location.search);
 const DEMO = params.get("demo") === "1";
@@ -36,6 +37,10 @@ const el = {
   scroll: $("#feed-scroll"), list: $("#feed-list"), log: $("#feed-log"), empty: $("#feed-empty"), pill: $("#new-pill"),
   composer: $("#composer"), composerOff: $("#composer-off"), pane: $("#pane"),
 };
+
+/* The other tabs: published boards beside the live floor. Coming back to the
+   floor lands at the bottom of the feed, where the newest line is. */
+const board = createBoard({ nav: $("#tabs"), view: $("#board"), feed: $(".feed"), onFloor: () => { toBottom = true; render(); } });
 
 let history = [];          // the log, oldest first, by seq
 const seqs = new Set();
@@ -201,6 +206,7 @@ function say(text) {
 
 /* --- selection ---------------------------------------------------------------- */
 function setFilter(id) {
+  board.show("floor");
   filter = id;
   loading = true;
   el.list.replaceChildren();
@@ -332,6 +338,7 @@ async function startDemo() {
   for (const e of events) e.at = new Date(ms(e.at) + shift).toISOString();
   demoSeq = events.length ? events[events.length - 1].seq : 0;
   demoThreads = events.filter(e => e.kind === "thread.open").length;
+  demoBoards();
 
   const at = params.get("at");
   if (at != null) {
@@ -355,6 +362,21 @@ async function startDemo() {
     setTimeout(tick, step);
   };
   setTimeout(tick, step);
+}
+
+/* demo/board.json is moved like the log: its newest board five minutes ago,
+   the others as far behind it as they were, so a stale one stays stale. */
+async function demoBoards() {
+  let doc;
+  try { doc = await (await fetch("demo/board.json")).json(); } catch (_) { return; }
+  const boards = (doc && doc.boards) || {};
+  const list = Object.values(boards).filter(b => b && typeof b === "object");
+  const times = list.map(b => ms(b.generated)).filter(t => t != null);
+  if (times.length) {
+    const shift = now() - 5 * 60000 - Math.max(...times);
+    for (const b of list) for (const k of ["generated", "at"]) if (ms(b[k]) != null) b[k] = new Date(ms(b[k]) + shift).toISOString();
+  }
+  board.demo(boards);
 }
 
 function demoEvent(partial) {
@@ -419,6 +441,7 @@ async function startLive() {
   el.roomName.textContent = who.room || "room";
   document.title = (who.room || "room") + ", the floor";
   drawWho();
+  board.load();
 
   let loaded = false;
   connectLive({
@@ -428,6 +451,8 @@ async function startLive() {
       render();
     },
     async onState(snap) {
+      /* a reconnect: boards may have been published while the socket was down */
+      if (loaded) board.load();
       org = snap.org || org;
       const snapshotSeq = Number(snap.seq) || 0;
       snapshotSeen = true;
@@ -451,6 +476,7 @@ async function startLive() {
       }
     },
     onAvatars: takeAvatars,
+    onBoard: m => board.update(m.kind),
     async onEvent(ev) {
       if (typeof ev.seq !== "number") return;
       if (ev.seq > state.seq + 1 && state.seq > 0) {
@@ -485,7 +511,7 @@ document.addEventListener("keydown", e => {
   const t = e.target;
   const typing = t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable);
   if (typing || e.metaKey || e.ctrlKey || e.altKey) return;
-  if (e.key === "/" && !el.composer.hidden) { e.preventDefault(); composer.focus(); }
+  if (e.key === "/" && !el.composer.hidden && board.active === "floor") { e.preventDefault(); composer.focus(); }
 });
 /* the day labels say "Today": redraw when the day turns */
 setInterval(() => { if (!DEMO || model.items.length) render(); }, 60000);
