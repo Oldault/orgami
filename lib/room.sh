@@ -232,17 +232,45 @@ room_detach() {
   return 0
 }
 
-# room_files <top> — the whole current set as a JSON array, relative to the
-# repository root: what differs from HEAD, staged or not, and what is
-# untracked. A repository with no commit yet has no HEAD to diff against.
+# room_files <top> [<wrote file>] — the whole current set as a JSON array,
+# relative to the repository root: tracked files whose content differs from
+# HEAD, staged or not, and the untracked files this session wrote itself
+# through Edit or Write (the hook lists them in <wrote file>, one
+# "<top><TAB><path>" a line).
+#
+# Not every untracked file: a checkout collects backups, scratch output and
+# downloads that no session of the day made, and a long-lived one (a server
+# that runs cron sessions) holds the same ones for weeks. Each was listed by
+# every lane of that checkout and collided with every other. A file a session
+# made some other way (a generator, a shell redirect) joins the set once it is
+# staged, since `git add` puts it in the diff against HEAD.
 room_files() {
-  local top=$1
+  local top=$1 wrote=${2:-} base
+  # A repository with no commit yet diffs against the empty tree.
+  base=$(git -C "$top" rev-parse -q --verify 'HEAD^{commit}' 2>/dev/null) ||
+    base=$(git -C "$top" hash-object -t tree /dev/null 2>/dev/null) || return 1
   {
-    git -C "$top" diff -z --name-only HEAD 2>/dev/null ||
-      git -C "$top" diff -z --name-only --cached 2>/dev/null
-    git -C "$top" diff -z --name-only 2>/dev/null
-    git -C "$top" ls-files -z --others --exclude-standard 2>/dev/null
-  } | jq -Rsc --argjson max "$ROOM_PATHS_MAX" 'split("\u0000") | map(select(length > 0)) | unique | .[:$max]'
+    git -C "$top" diff -z --name-only --no-renames "$base" 2>/dev/null | jq -Rsc 'split("\u0000") | map(select(length > 0))'
+    room_written "$top" "$wrote"
+  } | jq -sc --argjson max "$ROOM_PATHS_MAX" 'add // [] | unique | .[:$max]'
+}
+
+# room_written <top> <wrote file> — of the files the hook saw this session
+# write in <top>, those git lists as untracked (and not ignored), as a JSON
+# array. One that was deleted since, or committed, is not listed.
+room_written() {
+  local top=$1 f=${2:-}
+  local -a specs=()
+  if [[ -n $f && -s $f ]]; then
+    mapfile -d '' specs < <(jq -Rj --arg t "$top" '
+      split("\t") | select(length > 1 and .[0] == $t) | ":(literal)" + (.[1:] | join("\t")) + "\u0000"' "$f" 2>/dev/null)
+  fi
+  if ((${#specs[@]} == 0)); then
+    echo '[]'
+    return 0
+  fi
+  git -C "$top" ls-files -z --others --exclude-standard -- "${specs[@]}" 2>/dev/null |
+    jq -Rsc 'split("\u0000") | map(select(length > 0))'
 }
 
 # --- the commands' plumbing --------------------------------------------------------------
@@ -1173,7 +1201,7 @@ _room_hook_files() {
   local agent=$1 sid=$2 top=$3 repo=$4 branch=$5 paths
   rm -f "$ROOM_CACHE/sessions/$sid.pending"
   now_epoch >"$ROOM_CACHE/sessions/$sid.files-at"
-  paths=$(room_files "$top") || return 0
+  paths=$(room_files "$top" "$ROOM_CACHE/sessions/$sid.wrote") || return 0
   _room_post_quiet "$agent" files "$(jq -nc --arg r "$repo" --arg b "$branch" --argjson p "$paths" \
     '{repo: $r, branch: $b, paths: $p}')"
 }

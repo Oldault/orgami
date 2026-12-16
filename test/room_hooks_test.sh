@@ -8,6 +8,8 @@
 #     and session.end, each as <login>/<first 8 of the session id>;
 #   - files are debounced to one post per 20 s per session, and a save inside
 #     the window is sent by the turn's end (Stop), never lost;
+#   - the set is content: an untracked file the session did not write is not
+#     in it until staged;
 #   - a commit is sent once, with its paths, and not when its subject fails the
 #     credential screen; a push only when the upstream holds HEAD;
 #   - the session start adds one line: the room, the live lanes, the unread
@@ -366,14 +368,16 @@ echo '{"seq": 130, "events": []}' >"$CANNED/GET_api_inbox.json"
 # --- files: debounced, and the last set never lost -----------------------------------------------------
 
 echo 'export const tick = 2' >"$SHOP/src/runtime.ts"
+# Not the session's: a backup left in the checkout.
 echo 'notes' >"$SHOP/notes.txt"
 : >"$CURL_LOG"
 run_hook "$(edit PostToolUse "$S3" "$SHOP/src/runtime.ts")"
 check "edit: silent" "$out" ""
 under "edit: the post is detached" "$ms" 100
 wait_for '"kind":"files"' || true
-check "edit: the whole set, from the root" "$(bodies files | jq -c '{id: .agent.id, data}')" \
-  '{"id":"alice/c3c3c3c3","data":{"repo":"shop","branch":"main","paths":["notes.txt","src/runtime.ts"]}}'
+check "edit: the whole set, from the root, without the untracked backup" \
+  "$(bodies files | jq -c '{id: .agent.id, data}')" \
+  '{"id":"alice/c3c3c3c3","data":{"repo":"shop","branch":"main","paths":["src/runtime.ts"]}}'
 echo 'more' >"$SHOP/src/new.ts"
 run_hook "$(edit PostToolUse "$S3" "$SHOP/src/new.ts")"
 settle
@@ -384,7 +388,7 @@ under "stop: detached" "$ms" 100
 wait_for '"kind":"status"' || true
 settle
 check "stop: the pending set sent" "$(count files)" 2
-check "stop: with the file saved inside the window" "$(bodies files | tail -1 | jq -c .data.paths)" '["notes.txt","src/new.ts","src/runtime.ts"]'
+check "stop: with the file the session wrote inside the window" "$(bodies files | tail -1 | jq -c .data.paths)" '["src/new.ts","src/runtime.ts"]'
 check "stop: files first, then idle" "$(grep '^BODY ' "$CURL_LOG" | cut -d' ' -f2- | jq -r .kind | tail -2 | tr '\n' ' ')" "files status "
 check "stop: status idle" "$(bodies status | jq -c .data)" '{"state":"idle"}'
 check "stop: nothing pending any more" "$([[ -f $tmp/orgami/acme/cache/room/sessions/c3c3c3c3.pending ]] && echo yes || echo no)" no
@@ -393,12 +397,15 @@ run_hook "$(ev Stop "$S3")"
 wait_for '"kind":"status"' || true
 settle
 check "stop with nothing pending: idle only" "$(count files)" 0
-# Past the window, the next save posts again.
+# Past the window, the next save posts again; staged, the backup is in it.
+git -C "$SHOP" add notes.txt
 echo $(($(date +%s) - 30)) >"$tmp/orgami/acme/cache/room/sessions/c3c3c3c3.files-at"
 run_hook "$(edit PostToolUse "$S3" "$SHOP/src/new.ts")"
 wait_for '"kind":"files"' || true
 settle
 check "edit after 20 s: posts" "$(count files)" 1
+check "edit after 20 s: an untracked file joins the set once staged" "$(bodies files | jq -c .data.paths)" \
+  '["notes.txt","src/new.ts","src/runtime.ts"]'
 
 # --- Bash: commit, push, pull request ------------------------------------------------------------------
 

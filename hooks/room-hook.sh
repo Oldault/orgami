@@ -95,6 +95,13 @@ case $tool in
 esac
 { read -r top && read -r prefix; } < <(git -C "${work:-$cwd}" rev-parse --show-toplevel --show-prefix 2>/dev/null) || exit 0
 [[ -n $top ]] || exit 0
+# An edited file relative to the root of its checkout, through git's own
+# prefix, so a symlinked path still matches what threads list.
+rel=""
+if [[ -n $work ]] && [[ $tool != Bash ]]; then
+  [[ $file == /* ]] || file=$cwd/$file
+  rel=$prefix${file#"$work"/}
+fi
 slug=$(room_slug "$top") || exit 0
 pick=$(room_pick "${slug%%/*}") || exit 0
 company=${pick%%$'\t'*}
@@ -192,6 +199,13 @@ case $event in
   PostToolUse)
     case $tool in
       Edit | Write | MultiEdit | NotebookEdit)
+        # The files this session wrote, which are the only untracked files
+        # its set lists (room_files). Kept on every save, the debounced ones
+        # included.
+        if [[ -n $rel ]]; then
+          w=$cache/sessions/$sid.wrote
+          grep -qxF -- "$top"$'\t'"$rel" "$w" 2>/dev/null || printf '%s\t%s\n' "$top" "$rel" >>"$w" 2>/dev/null || true
+        fi
         # At most one `files` post per session per ROOM_DEBOUNCE seconds. A
         # save inside the window leaves a flag the next post, the turn's end
         # (Stop) or the session's end sends, so the last set is never lost.
@@ -220,10 +234,6 @@ case $event in
         # A file in no checkout of the organization (a scratch file, the
         # agent's own memory) left above: nothing to declare.
         [[ -n $work ]] || exit 0
-        [[ $file == /* ]] || file=$cwd/$file
-        # Relative to the root of the checkout the file is in, through git's
-        # own prefix, so a symlinked path still matches what threads list.
-        rel=$prefix${file#"$work"/}
         ;;
       Bash) ;;
       *) exit 0 ;;
