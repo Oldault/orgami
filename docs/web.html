@@ -1,0 +1,492 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The whole map as one page — orgami</title>
+<meta name="description" content="It is not a web app. README says &quot;no daemon, no database, no web app&quot; and that stays true: no server, no build step, no framework, no CDN, no network. It…">
+<link rel="canonical" href="https://orgami.dev/web">
+<link rel="icon" href="/favicon.ico" sizes="48x48">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="apple-touch-icon" href="/brand/apple-touch-icon.png">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="orgami">
+<meta property="og:title" content="The whole map as one page — orgami">
+<meta property="og:description" content="It is not a web app. README says &quot;no daemon, no database, no web app&quot; and that stays true: no server, no build step, no framework, no CDN, no network. It…">
+<meta property="og:url" content="https://orgami.dev/web">
+<meta property="og:image" content="https://orgami.dev/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="The whole map as one page — orgami">
+<meta name="twitter:description" content="It is not a web app. README says &quot;no daemon, no database, no web app&quot; and that stays true: no server, no build step, no framework, no CDN, no network. It…">
+<meta name="twitter:image" content="https://orgami.dev/og.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=Instrument+Sans:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/site.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "TechArticle",
+      "headline": "The whole map as one page",
+      "description": "It is not a web app. README says \"no daemon, no database, no web app\" and that stays true: no server, no build step, no framework, no CDN, no network. It…",
+      "url": "https://orgami.dev/web",
+      "dateModified": "2026-11-06",
+      "author": {
+        "@type": "Organization",
+        "name": "orgami",
+        "url": "https://orgami.dev/"
+      },
+      "publisher": {
+        "@type": "Organization",
+        "name": "orgami",
+        "url": "https://orgami.dev/"
+      },
+      "image": "https://orgami.dev/og.png",
+      "mainEntityOfPage": "https://orgami.dev/web"
+    },
+    {
+      "@type": "BreadcrumbList",
+      "itemListElement": [
+        {
+          "@type": "ListItem",
+          "position": 1,
+          "name": "orgami",
+          "item": "https://orgami.dev/"
+        },
+        {
+          "@type": "ListItem",
+          "position": 2,
+          "name": "Docs",
+          "item": "https://orgami.dev/docs"
+        },
+        {
+          "@type": "ListItem",
+          "position": 3,
+          "name": "The whole map as one page",
+          "item": "https://orgami.dev/web"
+        }
+      ]
+    }
+  ]
+}
+</script>
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header class="bar">
+  <a class="brand" href="/"><img src="/brand/logo-440.png" width="28" height="28" alt="">orgami</a>
+  <nav aria-label="Site">
+    <a href="/docs">Docs</a>
+    <a href="https://github.com/Oldault/orgami">GitHub</a>
+    <a href="/install">Install</a>
+  </nav>
+</header>
+<main id="content">
+<article class="doc">
+<h1 id="the-whole-map-as-one-page"><a class="anchor" href="#the-whole-map-as-one-page" aria-hidden="true" tabindex="-1">#</a>The whole map as one page</h1>
+<p><code>orgami web</code> renders everything under <code>~/.orgami/&lt;company&gt;/</code> — the map, the
+repo profiles, what is deployed, what the DNS says the org pays for, the
+advisories, the coupling, the notes, the decisions, the playbooks, the
+runbooks, the recaps — into one self-contained HTML file:</p>
+<pre><code class="language-bash">orgami web            # writes map/orgami.html and prints the path
+orgami web --open     # the same, then hands the file to xdg-open or open
+</code></pre>
+<p>It is not a web app. README says &quot;no daemon, no database, no web app&quot; and that
+stays true: no server, no build step, no framework, no CDN, no network. It is a
+rendered artefact like <code>graph.html</code>, just wider — it opens from a <code>file://</code>
+URL, works inside a private docs repo, and works on a plane.</p>
+<p><code>orgami doc</code> renders it beside <code>graph.html</code>, so <code>orgami weekly</code> produces it
+without a step of its own, and <code>orgami publish</code> copies it beside
+<code>ARCHITECTURE.md</code>. The page inlines the live reading, so the published copy
+follows the rule <code>live.json</code> already follows: unless <code>live_publish</code> is true it
+is rendered without <code>map/live.json</code>, and its Live view then says <code>orgami live</code>
+has not been run. The figures people typed with <code>orgami cost</code> follow the same
+rule under <code>publish_costs</code>: unless it is true, <code>map/costs.json</code> stays on the
+machine and the published page says no figure has been typed. The menu
+(<code>orgami</code>) has an entry that opens the page in a browser.</p>
+<h2 id="the-rules"><a class="anchor" href="#the-rules" aria-hidden="true" tabindex="-1">#</a>The rules</h2>
+<p>Every view is held to these. A view that cannot meet one says so in its own
+bead rather than quietly bending it.</p>
+<ol>
+<li><strong>Rendered from files, and nothing else.</strong> Input is <code>~/.orgami/&lt;company&gt;/</code>
+(<code>map/</code>, <code>notes/</code>, <code>reports/</code>, <code>cache/</code>). No network at render time, none
+at view time. No CDN, no fonts, no fetch. One file.</li>
+<li><strong>Every fact shows its evidence and what kind of evidence it is.</strong> Five
+kinds, and the page marks each one visibly and the same way everywhere,
+through <code>web.evidence()</code>:<ul>
+<li><em>extracted</em> — a <code>file:line</code> you can open (a link to the GitHub blob when
+the repo has a url); solid marker</li>
+<li><em>inferred</em> — resolved by matching, no line to open; dashed marker, <code>~</code>,
+and switchable off wherever it is drawn</li>
+<li><em>reading</em> — an answer a provider or DNS gave, with the command or API and
+the date it was taken (<code>live.json</code>, <code>dns.json</code>)</li>
+<li><em>human</em> — a note, an advise rejection, a cost figure: author and date</li>
+<li><em>model</em> — recap prose, decisions, playbooks: labelled &quot;written by a model
+from the evidence beneath&quot;, the evidence printed beneath, never mixed
+into a table of facts</li>
+</ul>
+</li>
+<li><strong>Numbers come from jq.</strong> Every figure the page presents as the org&#39;s is
+computed in <code>lib/web/*.jq</code> — reusing what <code>lib/stats.jq</code>, <code>lib/daily.jq</code>
+and <code>lib/advise.jq</code> already computed. The browser may count the rows it is
+currently filtering; it never derives an org-level number from prose.</li>
+<li><strong>Every view says how old its reading is</strong>, from the source file&#39;s
+<code>generated</code> field, at the top of the view, through <code>web.freshness()</code>. A
+source that does not exist yields a panel naming the command that produces
+it (<code>orgami live</code>, <code>orgami dns</code>, …), never an empty chart. Sections with
+nothing in them disappear. A reading also has an <strong>age limit</strong>,
+<code>stale_after_days</code> in its payload (seven days for a scan, a recap or a
+provider reading, ninety for DNS, thirty for depth): past it the line says
+<em>over</em>, past two of them <em>twice over</em>, both judged on the reader&#39;s clock
+(rule 7). &quot;Older than the map&quot; is a separate mark: the reading was taken
+before the last scan, whatever its age.</li>
+<li><strong>Absence is &quot;not found&quot;, never &quot;not connected&quot; / &quot;not used&quot;.</strong> Wording
+from <a href="/map">map.md</a> and <a href="/advise">advise.md</a>.</li>
+<li><strong>Money appears only when a human typed it</strong>, with who and when: the rows
+of <code>map/costs.json</code>, written by <code>orgami cost</code>, drawn as human evidence.
+The vendors view ranks by confidence and blast radius exactly as
+<code>orgami advise</code> does whether or not a vendor has a figure — the figure sits
+beside the blast radius and does not move the rank — and says in its
+header that no invoice has been seen. A category is totalled only where
+every vendor in it has a figure in one currency; otherwise &quot;n of m vendors
+costed&quot; and no sum (rule 5: a partial sum is a lie).</li>
+<li><strong>Deterministic.</strong> Same input files, byte-identical output. Layouts are
+seeded from names, as <code>graph.html</code> does. No <code>Date.now()</code> in rendering, no
+random. The one clock the page uses is the reader&#39;s, for &quot;read 3 days ago&quot;,
+and that is computed when the page is looked at, never written into it.</li>
+<li><strong>Read-only.</strong> The page changes nothing. Where an action makes sense it
+shows the command to copy.</li>
+<li><strong>One palette, both themes, keyboard first.</strong> Colours are <code>graph.html</code>&#39;s
+(<code>lib/web/00-shell.css</code>), dark through <code>prefers-color-scheme</code>, every
+control reachable by tab, <code>/</code> focuses search, no horizontal scroll at
+1280px, readable at 900px. No emoji in the UI.</li>
+<li><strong>Budget.</strong> Under 2 MB on the fixture, under about 6 MB on a forty-repo
+org. <code>depth.json</code> is never inlined whole — only per-repo totals.</li>
+<li><strong>Plain and dry.</strong> The voice of AGENTS.md. Headings are the file names
+people already know: Map, Repos, Vendors, Live, Activity, Memory.</li>
+</ol>
+<h2 id="the-views"><a class="anchor" href="#the-views" aria-hidden="true" tabindex="-1">#</a>The views</h2>
+<table>
+<thead>
+<tr>
+<th>id</th>
+<th>shows</th>
+<th>reads</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>overview</td>
+<td>the org at a glance: counts, freshness of every reading with the command that refreshes it, what changed this week, what advise ranks first</td>
+<td>graph, repos, live, dns, advise, coupling, reports, notes</td>
+</tr>
+<tr>
+<td>map</td>
+<td>the graph as a picture: force layout, kind filters, inferred toggle, search, node panel with both directions of every edge and the evidence</td>
+<td>graph (+ depth and live totals)</td>
+</tr>
+<tr>
+<td>repos</td>
+<td>a table (language, framework, runtime, edges, last push, deploy target, live state) and a page per repo, carrying what the card carries: the tools it is deployed with, its vendors by name, the totals behind capped lists, instruction-file aliases, and stable coupling pairs only</td>
+<td>repos, graph, coupling, live, notes, runbooks, playbooks</td>
+</tr>
+<tr>
+<td>vendors</td>
+<td>what the org pays for: vendor × repo by category, source badge (code / dns / both), the amount a person typed where one exists with who and when, a category total only where every vendor is costed, advise proposals ranked with evidence and the figure beside the blast radius, suppressed ones with reason and author, &quot;not proposed, on purpose&quot;</td>
+<td>graph vendor nodes and edges, dns, advise, costs, notes</td>
+</tr>
+<tr>
+<td>live</td>
+<td>deployed vs configured: per provider, per repo, state, urls, age; &quot;configured but not seen&quot; and &quot;seen but not configured&quot;; DNS records by kind</td>
+<td>live, dns, graph deploys-to edges</td>
+</tr>
+<tr>
+<td>activity</td>
+<td>the weeks as small multiples from <code>stats.jq</code>, the daily digests from <code>daily.jq</code>, coupling as a repo × repo matrix labelled correlation-not-dependency</td>
+<td>weeks, days, reports, daily, coupling</td>
+</tr>
+<tr>
+<td>memory</td>
+<td>notes by tag and repo (newest first, author, age, superseded chain), decisions per week, playbooks with instance counts and the evidence beneath, runbooks</td>
+<td>notes, decisions, playbooks, runbooks, pages</td>
+</tr>
+</tbody></table>
+<p>Each view is its own set of files. The shell renders a sensible page with no
+view at all: the org name, how old the map is, an empty nav.</p>
+<h2 id="the-shape"><a class="anchor" href="#the-shape" aria-hidden="true" tabindex="-1">#</a>The shape</h2>
+<pre><code>lib/web.sh              cmd_web, web_render, web_payload, web_sources
+lib/web/00-shell.css    the palette, both themes, the shared components&#39; styles
+lib/web/00-shell.js     nav, hash router, registry, shared components
+lib/web/NN-&lt;id&gt;.jq      the payload for one view: reads the sources, emits one object
+lib/web/NN-&lt;id&gt;.js      the view: web.register({id, title, needs, render})
+lib/web/NN-&lt;id&gt;.css     optional
+map/orgami.html         the output — one file, everything inlined
+test/fixtures/company/  a fake ~/.orgami/&lt;company&gt; with every file kind
+test/web_render_test.sh the gate in script/check
+</code></pre>
+<p>Files are inlined in glob order — <code>lib/web/*.css</code> into one <code>&lt;style&gt;</code> each,
+<code>lib/web/*.js</code> into one <code>&lt;script&gt;</code> each, after the data block — so <code>00-shell</code>
+comes first and a view with a lower number is left of one with a higher
+number in the nav. Only files named <code>NN-&lt;id&gt;.jq</code> are views; anything else in
+the directory is ignored by the payload.</p>
+<h2 id="adding-a-view"><a class="anchor" href="#adding-a-view" aria-hidden="true" tabindex="-1">#</a>Adding a view</h2>
+<p>Three files and one line, no other shared edits:</p>
+<ol>
+<li><strong><code>lib/web/NN-&lt;id&gt;.jq</code></strong> — a jq program. Its input <code>.</code> is the sources
+object below, and it has <code>$dir</code>, <code>$company</code> and <code>$org</code>. It emits exactly one
+object, which the page receives as <code>all.views.&lt;id&gt;</code>. Give it a <code>generated</code>
+(the newest <code>generated</code> among what it read) or, when its main source is
+not there, <code>{generated: null, missing: &quot;orgami &lt;command&gt;&quot;}</code>. Never error
+on a missing source: the renderer stops on a view that fails, because a
+silently absent view hides a bug. Every org-level figure the view shows is
+computed here (rule 3).</li>
+<li><strong><code>lib/web/NN-&lt;id&gt;.js</code></strong> — calls <code>web.register({id, title, needs, render})</code>
+once. <code>needs</code> lists the source files it reads, for the panel the shell
+draws when the payload is missing. <code>render(el, view, all, route)</code> fills the
+section <code>el</code>; <code>view</code> is the object the .jq emitted, <code>all</code> is the whole
+payload, <code>route</code> is <code>{id, rest, parts}</code> from the hash. Open with
+<code>el.append(web.freshness(view))</code>. Build DOM with <code>web.h()</code>; never write
+<code>&lt;/</code> in a string — the renderer refuses a file that would close its own
+<code>&lt;script&gt;</code> tag.</li>
+<li><strong><code>lib/web/NN-&lt;id&gt;.css</code></strong> — optional, scoped under <code>[data-view=&quot;&lt;id&gt;&quot;]</code>.</li>
+<li><strong><code>WEB_VIEWS</code> in <code>script/check</code></strong> — one line, the <code>NN-&lt;id&gt;</code> stem, in
+order. <code>script/check --views</code> holds the list to what is on disk and to what
+the web test asserts on, and fails a branch that loses a view main has while
+adding one; a view is removed on its own, list and checks with it.</li>
+</ol>
+<p>Then extend <code>test/fixtures/company/</code> if the view needs a file the fixture
+lacks, and add assertions for the view to <code>test/web_render_test.sh</code>. Do not
+edit <code>lib/web.sh</code>, the <code>00-shell.*</code> files, <code>bin/orgami</code>, or the shared fixture
+files (<code>graph.json</code>, <code>repos.json</code>); if the foundation is missing something,
+say so in the view&#39;s bead and work around it in the view.</p>
+<h2 id="the-payload-contract"><a class="anchor" href="#the-payload-contract" aria-hidden="true" tabindex="-1">#</a>The payload contract</h2>
+<p>The data block, <code>&lt;script id=&quot;data&quot; type=&quot;application/json&quot;&gt;</code>, is</p>
+<pre><code class="language-json">{&quot;company&quot;: &quot;acme&quot;, &quot;org&quot;: &quot;acme-inc&quot;,
+ &quot;map&quot;:   {&quot;generated&quot;: &quot;2026-08-18T06:12:40Z&quot;, &quot;nodes&quot;: 49, &quot;edges&quot;: 71},
+ &quot;repos&quot;: {&quot;web&quot;: {&quot;url&quot;: &quot;https://github.com/acme-inc/web&quot;}, &quot;…&quot;: {}},
+ &quot;views&quot;: {&quot;&lt;id&gt;&quot;: {&quot;generated&quot;: &quot;…&quot;, &quot;…&quot;: &quot;…&quot;}}}
+</code></pre>
+<ul>
+<li><code>map</code> is the graph&#39;s freshness in the same shape a view uses, so the shell
+can say how old the map is with no view registered; when there is no
+<code>map/graph.json</code> it is <code>{&quot;generated&quot;: null, &quot;missing&quot;: &quot;orgami scan&quot;}</code>.</li>
+<li><code>repos</code> maps a repo name to its GitHub url, which is what turns a
+<code>file:line</code> into a blob link. <code>web.evidence()</code> reads it.</li>
+<li><code>views</code> holds one object per <code>lib/web/NN-&lt;id&gt;.jq</code>, keyed by id. Each
+carries its own <code>generated</code> or <code>missing</code>.</li>
+<li><code>&lt;/</code> inside the block is written <code>&lt;\/</code>, which is the same JSON to a parser
+and inert to the HTML tokenizer.</li>
+</ul>
+<h3 id="the-sources-a-view-reads"><a class="anchor" href="#the-sources-a-view-reads" aria-hidden="true" tabindex="-1">#</a>The sources a view reads</h3>
+<p>jq cannot open a file by path, so <code>lib/web.sh</code> reads the company directory
+once and pipes one object into every view as <code>.</code>. A source that does not
+exist is <code>null</code> (or <code>[]</code> for a list); a JSON file that does not parse is read
+as missing, with a line on stderr.</p>
+<table>
+<thead>
+<tr>
+<th>key</th>
+<th>from</th>
+<th>shape</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>config</code></td>
+<td><code>config.json</code></td>
+<td>as written</td>
+</tr>
+<tr>
+<td><code>map.graph</code></td>
+<td><code>map/graph.json</code></td>
+<td>as written</td>
+</tr>
+<tr>
+<td><code>map.repos</code></td>
+<td><code>map/repos.json</code></td>
+<td>as written</td>
+</tr>
+<tr>
+<td><code>map.coupling</code></td>
+<td><code>map/coupling.json</code></td>
+<td>as written</td>
+</tr>
+<tr>
+<td><code>map.live</code></td>
+<td><code>map/live.json</code></td>
+<td>as written</td>
+</tr>
+<tr>
+<td><code>map.dns</code></td>
+<td><code>map/dns.json</code></td>
+<td>as written</td>
+</tr>
+<tr>
+<td><code>map.advise</code></td>
+<td><code>map/advise.json</code></td>
+<td>as written</td>
+</tr>
+<tr>
+<td><code>map.costs</code></td>
+<td><code>map/costs.json</code></td>
+<td>as written — <code>{generated, costs: [{vendor, amount, period, currency, who, when, note?}]}</code>; read as missing under <code>WEB_OMIT_COSTS=1</code>, which is how <code>orgami publish</code> renders the copy that leaves the machine unless <code>publish_costs</code> is true</td>
+</tr>
+<tr>
+<td><code>map.depth</code></td>
+<td><code>map/depth.json</code></td>
+<td><code>{generated, totals, repos: [{name, parsed, symbol_count, exported_count, external_modules, languages}]}</code> — never the whole file</td>
+</tr>
+<tr>
+<td><code>notes</code></td>
+<td><code>notes/*.md</code>, <code>notes/archive/*.md</code></td>
+<td><code>[{id, author, date, repo, tags: [], topic, supersedes, superseded_by, archived, file, body}]</code>, newest first</td>
+</tr>
+<tr>
+<td><code>weeks</code></td>
+<td><code>cache/prs/&lt;week&gt;.json</code></td>
+<td><code>[{file, week, since, until, stats: &lt;lib/stats.jq&gt;, prs: [{number, title, url, repo, author, createdAt, mergedAt, additions, deletions, changedFiles, labels, reviewers}]}]</code></td>
+</tr>
+<tr>
+<td><code>days</code></td>
+<td><code>cache/daily/&lt;date&gt;.json</code></td>
+<td><code>[{file, date, stats: &lt;lib/daily.jq&gt;}]</code></td>
+</tr>
+<tr>
+<td><code>pages</code></td>
+<td><code>map/*.md</code></td>
+<td><code>[{file, text}]</code></td>
+</tr>
+<tr>
+<td><code>decisions</code></td>
+<td><code>map/decisions/*.md</code></td>
+<td><code>[{file, text}]</code></td>
+</tr>
+<tr>
+<td><code>playbooks</code></td>
+<td><code>map/playbooks/*.md</code></td>
+<td><code>[{file, text}]</code> — <code>&lt;repo&gt;--&lt;topic&gt;.md</code></td>
+</tr>
+<tr>
+<td><code>runbooks</code></td>
+<td><code>map/runbooks/*.md</code>, <code>.github.md</code> too</td>
+<td><code>[{file, text, written}]</code> — <code>written</code> is the file&#39;s write time, which the Memory view reads as the runbooks&#39; age</td>
+</tr>
+<tr>
+<td><code>reports</code></td>
+<td><code>reports/*.md</code></td>
+<td><code>[{file, text}]</code></td>
+</tr>
+<tr>
+<td><code>daily</code></td>
+<td><code>reports/daily/*.md</code></td>
+<td><code>[{file, text}]</code></td>
+</tr>
+</tbody></table>
+<p>Lists are sorted by file name. <code>file</code> is relative to the company directory.
+The pull request caches are reduced on purpose: bodies and review threads
+never reach a view, and the figures are the ones <code>orgami report --stats-only</code>
+prints, so the page and the recap cannot disagree.</p>
+<h2 id="the-shells-api"><a class="anchor" href="#the-shells-api" aria-hidden="true" tabindex="-1">#</a>The shell&#39;s API</h2>
+<p><code>web</code> is a global defined by <code>lib/web/00-shell.js</code>.</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th></th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>web.register({id, title, needs, render})</code></td>
+<td>add a view; nav order is file order</td>
+</tr>
+<tr>
+<td><code>web.data</code></td>
+<td>the payload</td>
+</tr>
+<tr>
+<td><code>web.route()</code></td>
+<td><code>{id, rest, parts}</code> of the current hash: <code>#/repos/web</code> is <code>{id: &quot;repos&quot;, rest: &quot;web&quot;, parts: [&quot;web&quot;]}</code></td>
+</tr>
+<tr>
+<td><code>web.h(tag, attrs, ...children)</code></td>
+<td>build an element; <code>class</code>, <code>text</code>, <code>dataset</code>, <code>on&lt;event&gt;</code> handled</td>
+</tr>
+<tr>
+<td><code>web.freshness(view)</code></td>
+<td>the rule-4 line: &quot;read 3 days ago · 2026-08-18&quot;, or &quot;not run yet — <code>orgami live</code>&quot; from <code>view.missing</code>; adds &quot;over · limit 7 d&quot; or &quot;twice over&quot; from <code>view.stale_after_days</code>, and &quot;older than the map&quot; when <code>view.stale</code></td>
+</tr>
+<tr>
+<td><code>web.overdue(view)</code></td>
+<td><code>{state, days, limit}</code> for a view or reading carrying <code>generated</code> and <code>stale_after_days</code> — <code>state</code> is <code>fresh</code>, <code>over</code> or <code>twice</code>; <code>null</code> when it has no limit</td>
+</tr>
+<tr>
+<td><code>web.evidence({kind, at, repo, url, command, date, author, text})</code></td>
+<td>one of the five kinds, marked; extracted <code>file:line</code> becomes a blob link when the repo has a url</td>
+</tr>
+<tr>
+<td><code>web.empty()</code></td>
+<td>nothing — for a section with nothing in it</td>
+</tr>
+<tr>
+<td><code>web.table(cols, rows)</code></td>
+<td>a table; <code>cols</code> are keys or <code>{key, label, num, render, sort}</code>; headers sort what is on the page</td>
+</tr>
+<tr>
+<td><code>web.search</code>, <code>web.query()</code>, <code>web.onSearch(fn)</code></td>
+<td>the search box, its lowercased value, and a listener for the current view (<code>/</code> focuses it, Escape clears it)</td>
+</tr>
+<tr>
+<td><code>web.age(iso)</code>, <code>web.day(iso)</code></td>
+<td>&quot;3 days&quot;, &quot;2026-08-18&quot;</td>
+</tr>
+<tr>
+<td><code>web.kinds</code>, <code>web.color(kind)</code></td>
+<td>the six node kinds and their colours from the palette</td>
+</tr>
+</tbody></table>
+<p>A view whose payload is missing (<code>all.views.&lt;id&gt;</code> absent or carrying
+<code>missing</code>) is not rendered: the shell draws its title and the freshness panel
+and stops. A view whose <code>render</code> throws gets its error drawn in its section
+instead of taking the page down.</p>
+<h2 id="the-fixture"><a class="anchor" href="#the-fixture" aria-hidden="true" tabindex="-1">#</a>The fixture</h2>
+<p><code>test/fixtures/company/</code> is a fake <code>~/.orgami/&lt;company&gt;</code> — ten repos, every
+node kind, every edge kind, extracted and inferred, a description that tries
+to close a script tag, a DNS reading, a live reading, six notes (one an
+advise rejection, one superseded, one archived), a week and a day of cache
+with their recaps, a decisions fragment and a decisions draft under <code>map/decisions/draft/</code>
+that no view may show, a playbook with its <code>PLAYBOOKS.md</code>
+index, a runbook, two cost figures in <code>map/costs.json</code> (one category fully
+costed, one partial), and a note under <code>notes/draft/</code> that no view may show.
+Every file takes its shape from the lib file that writes it. <code>map/advise.json</code> was
+produced by <code>lib/advise.jq</code> over the fixture graph and DNS reading with the
+clock fixed at <code>2026-08-18T07:00:00Z</code>; rerun it that way if the graph or the
+notes change.</p>
+<p class="src">Source: <a href="https://github.com/Oldault/orgami/blob/main/docs/web.md">docs/web.md</a> · updated 2026-11-06</p>
+</article>
+</main>
+<footer class="foot">
+  <nav aria-label="Documentation">
+    <p><a href="/">orgami</a> · <a href="/docs">Documentation</a></p>
+    <ul>
+      <li><a href="/notes">Five people, one memory</a></li>
+      <li><a href="/give-claude-code-context-across-repos">How to give Claude Code context across all your repositories</a></li>
+      <li><a href="/map-dependencies-between-repos">How to map dependencies between repositories in a GitHub organization</a></li>
+      <li><a href="/install">Installing orgami by hand</a></li>
+      <li><a href="/layout">Layout</a></li>
+      <li><a href="/backstage-alternative">orgami vs Backstage</a></li>
+      <li><a href="/agents">Other agents</a></li>
+      <li><a href="/map">The map</a></li>
+      <li><a href="/depth">The symbol layer</a></li>
+      <li><a href="/web">The whole map as one page</a></li>
+      <li><a href="/playbooks">The work that keeps coming round</a></li>
+      <li><a href="/testing">Trying orgami</a></li>
+      <li><a href="/live">What is actually running</a></li>
+      <li><a href="/dns">What the org has an account with</a></li>
+      <li><a href="/advise">What you are paying for twice</a></li>
+    </ul>
+  </nav>
+</footer>
+<!-- Cloudflare Web Analytics: installed by hand because the zone's automatic injection never reached pages served from the Worker's assets. -->
+<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "2639f928d06e491984f916d70fa7e7cb"}'></script>
+</body>
+</html>

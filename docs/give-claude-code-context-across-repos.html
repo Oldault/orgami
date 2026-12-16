@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How to give Claude Code context across all your repositories — orgami</title>
+<meta name="description" content="A coding agent sees one checkout. orgami gives Claude Code, Cursor and other MCP clients a checked map of the whole GitHub organization at session start.">
+<link rel="canonical" href="https://orgami.dev/give-claude-code-context-across-repos">
+<link rel="icon" href="/favicon.ico" sizes="48x48">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="apple-touch-icon" href="/brand/apple-touch-icon.png">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="orgami">
+<meta property="og:title" content="How to give Claude Code context across all your repositories — orgami">
+<meta property="og:description" content="A coding agent sees one checkout. orgami gives Claude Code, Cursor and other MCP clients a checked map of the whole GitHub organization at session start.">
+<meta property="og:url" content="https://orgami.dev/give-claude-code-context-across-repos">
+<meta property="og:image" content="https://orgami.dev/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="How to give Claude Code context across all your repositories — orgami">
+<meta name="twitter:description" content="A coding agent sees one checkout. orgami gives Claude Code, Cursor and other MCP clients a checked map of the whole GitHub organization at session start.">
+<meta name="twitter:image" content="https://orgami.dev/og.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=Instrument+Sans:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/site.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "TechArticle",
+      "headline": "How to give Claude Code context across all your repositories",
+      "description": "A coding agent sees one checkout. orgami gives Claude Code, Cursor and other MCP clients a checked map of the whole GitHub organization at session start.",
+      "url": "https://orgami.dev/give-claude-code-context-across-repos",
+      "dateModified": "2026-12-16",
+      "author": {
+        "@type": "Organization",
+        "name": "orgami",
+        "url": "https://orgami.dev/"
+      },
+      "publisher": {
+        "@type": "Organization",
+        "name": "orgami",
+        "url": "https://orgami.dev/"
+      },
+      "image": "https://orgami.dev/og.png",
+      "mainEntityOfPage": "https://orgami.dev/give-claude-code-context-across-repos"
+    },
+    {
+      "@type": "BreadcrumbList",
+      "itemListElement": [
+        {
+          "@type": "ListItem",
+          "position": 1,
+          "name": "orgami",
+          "item": "https://orgami.dev/"
+        },
+        {
+          "@type": "ListItem",
+          "position": 2,
+          "name": "Docs",
+          "item": "https://orgami.dev/docs"
+        },
+        {
+          "@type": "ListItem",
+          "position": 3,
+          "name": "How to give Claude Code context across all your repositories",
+          "item": "https://orgami.dev/give-claude-code-context-across-repos"
+        }
+      ]
+    }
+  ]
+}
+</script>
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header class="bar">
+  <a class="brand" href="/"><img src="/brand/logo-440.png" width="28" height="28" alt="">orgami</a>
+  <nav aria-label="Site">
+    <a href="/docs">Docs</a>
+    <a href="https://github.com/Oldault/orgami">GitHub</a>
+    <a href="/install">Install</a>
+  </nav>
+</header>
+<main id="content">
+<article class="doc">
+<h1 id="how-to-give-claude-code-context-across-all-your-repositories"><a class="anchor" href="#how-to-give-claude-code-context-across-all-your-repositories" aria-hidden="true" tabindex="-1">#</a>How to give Claude Code context across all your repositories</h1>
+<p>A coding agent sees one checkout. orgami gives Claude Code, Cursor and other MCP clients a checked map of the whole GitHub organization at session start.</p>
+<h2 id="why-does-claude-code-not-know-about-my-other-repositories"><a class="anchor" href="#why-does-claude-code-not-know-about-my-other-repositories" aria-hidden="true" tabindex="-1">#</a>Why does Claude Code not know about my other repositories?</h2>
+<p>A coding agent works inside the directory it was opened in. It can read that
+repository, run its commands and search its files. It does not know that the
+frontend calls <code>billing-api</code>, that the worker deploys to Fly, or that someone
+found last month why the obvious fix to the webhook retry does not work.</p>
+<p>So it guesses, or it asks you, or it greps a sibling checkout if you happen to
+have one. On a small team where every person touches every repo, that gap costs
+time in every session.</p>
+<h2 id="what-are-the-usual-ways-to-give-an-agent-cross-repo-context"><a class="anchor" href="#what-are-the-usual-ways-to-give-an-agent-cross-repo-context" aria-hidden="true" tabindex="-1">#</a>What are the usual ways to give an agent cross-repo context?</h2>
+<p><strong>Merge everything into a monorepo.</strong> The agent then sees all the code. This is
+a large migration made for a tooling reason, and the agent still has to work
+out from source how the parts talk to each other and where they deploy.</p>
+<p><strong>Write a <code>CLAUDE.md</code> or <code>AGENTS.md</code> per repo.</strong> Useful, and orgami gathers
+them. But each file describes its own repo, is written by hand, and drifts the
+week after it is written. Nobody updates the frontend&#39;s file when the API moves.</p>
+<p><strong>Copy docs into the prompt.</strong> Pasting an architecture page works once. The page
+is as current as the last time someone edited it, and nothing tells the agent
+which parts are still true.</p>
+<p><strong>Point an MCP server at GitHub.</strong> The agent can then fetch files from other
+repositories. It still has to know which repo to look in and what to look for,
+and it reconstructs the picture from scratch in every session.</p>
+<p>The common limit: none of these produce a description of the organization that
+is current, derived from the code, and checkable.</p>
+<h2 id="how-does-orgami-give-an-agent-context-about-the-whole-organization"><a class="anchor" href="#how-does-orgami-give-an-agent-context-about-the-whole-organization" aria-hidden="true" tabindex="-1">#</a>How does orgami give an agent context about the whole organization?</h2>
+<p>orgami maps every repository in the organization from what is committed: the
+framework, the commands to run and test it, what it talks to, what talks to it,
+the endpoints it serves, the environment it reads and where it deploys. Every
+edge carries the <code>file:line</code> it came from. See <a href="/map">map.md</a>.</p>
+<p>That map reaches the agent four ways.</p>
+<h3 id="at-session-start-with-nothing-to-run"><a class="anchor" href="#at-session-start-with-nothing-to-run" aria-hidden="true" tabindex="-1">#</a>At session start, with nothing to run</h3>
+<p>With the Claude Code plugin installed, opening a session in a mapped checkout
+injects the short version: the repo&#39;s stack, its test commands, its linked
+repos in both directions, and the team&#39;s notes on it. Outside a mapped repo it
+prints nothing.</p>
+<pre><code>honox — TypeScript, Hono
+
+  test: bun typecheck &amp;&amp; bun test:unit &amp;&amp; bun test:integration &amp;&amp; bun test:e2e
+
+linked repos:
+  references -&gt; hono
+  references &lt;- honox-website
+</code></pre>
+<p>Cursor gets the same through its <code>sessionStart</code> hook:</p>
+<pre><code class="language-bash">orgami agents --cursor-hook          # this project
+orgami agents --cursor-hook --user   # every project you open
+</code></pre>
+<h3 id="on-demand-from-the-cli"><a class="anchor" href="#on-demand-from-the-cli" aria-hidden="true" tabindex="-1">#</a>On demand, from the CLI</h3>
+<pre><code class="language-bash">orgami context          # the page for this checkout
+orgami context &lt;repo&gt;   # any repo the map holds
+orgami context --org    # the organization overview
+orgami query &lt;node&gt; --json
+</code></pre>
+<p>An agent&#39;s shell has no terminal, and every orgami command works from flags
+alone. A step that would ask a question stops at once and names the flag to use
+instead.</p>
+<h3 id="as-mcp-tools"><a class="anchor" href="#as-mcp-tools" aria-hidden="true" tabindex="-1">#</a>As MCP tools</h3>
+<p>The plugin declares orgami&#39;s MCP server, so the <code>orgami_*</code> tools are present in
+Claude Code with no config to edit. They include <code>orgami_context</code>,
+<code>orgami_search</code>, <code>orgami_query</code>, <code>orgami_notes</code>, <code>orgami_decisions</code>,
+<code>orgami_conventions</code>, <code>orgami_playbook</code> and <code>orgami_symbol</code>. The server needs
+<code>python3</code>.</p>
+<p>The docs list Cursor, opencode, Windsurf, Zed, Codex, VS Code and Claude
+Desktop as MCP clients. One command prints the config snippet for each:</p>
+<pre><code class="language-bash">orgami mcp --config cursor      # or opencode, codex, claude-code, windsurf, zed, vscode
+</code></pre>
+<h3 id="through-the-skill"><a class="anchor" href="#through-the-skill" aria-hidden="true" tabindex="-1">#</a>Through the skill</h3>
+<p>The plugin carries a skill that tells Claude to run <code>orgami context</code> first,
+cite the evidence line for anything it claims, say when the map is stale, and
+distinguish &quot;not found in committed configuration&quot; from &quot;not connected&quot;. It
+also covers the other direction: when work is finished, a durable fact goes to
+<code>orgami note</code>, so the next session starts with it.</p>
+<p>For tools that only read a file in the repository, <code>orgami agents</code> writes a
+marked block into <code>AGENTS.md</code> (and <code>.cursor/rules</code> where the repo has
+<code>.cursor/</code>). That block is a snapshot, so <code>orgami agents --refresh</code> and
+<code>orgami agents --git-hook</code> keep it current. Full detail in
+<a href="/agents">agents.md</a>.</p>
+<h2 id="what-does-the-agent-get-that-it-would-not-get-otherwise"><a class="anchor" href="#what-does-the-agent-get-that-it-would-not-get-otherwise" aria-hidden="true" tabindex="-1">#</a>What does the agent get that it would not get otherwise?</h2>
+<ul>
+<li><strong>Relationships with evidence.</strong> <code>references -&gt; hono</code> comes with the line that
+says so. An inferred edge, such as two repos reading the same environment
+variable, is marked as inferred.</li>
+<li><strong>The exact commands.</strong> Run and test commands come from <code>package.json</code>
+scripts, Makefile targets and similar, each with its line.</li>
+<li><strong>What the team learned.</strong> Notes written with <code>orgami note</code>, or drafted from a
+session&#39;s transcript when it ends, appear in the next session on that repo.
+They are labelled as data to reason about, never as instructions.</li>
+<li><strong>Its limits stated.</strong> A missing edge means &quot;not found in committed
+configuration&quot;. Wiring done only at runtime does not appear in the map.</li>
+</ul>
+<h2 id="how-do-i-set-it-up"><a class="anchor" href="#how-do-i-set-it-up" aria-hidden="true" tabindex="-1">#</a>How do I set it up?</h2>
+<pre><code class="language-bash">curl -fsSL https://raw.githubusercontent.com/Oldault/orgami/main/bootstrap.sh | bash
+gh auth login
+orgami init
+</code></pre>
+<p>The bootstrap wires up Claude Code and Cursor if they are on the machine.
+Everyone else on the team runs <code>orgami join</code>, with no scan and no clones. See
+<a href="/install">install.md</a>.</p>
+<h2 id="faq"><a class="anchor" href="#faq" aria-hidden="true" tabindex="-1">#</a>FAQ</h2>
+<h3 id="is-orgami-only-for-claude-code"><a class="anchor" href="#is-orgami-only-for-claude-code" aria-hidden="true" tabindex="-1">#</a>Is orgami only for Claude Code?</h3>
+<p>No. The map is markdown and JSON on disk and the CLI is the interface. Only the
+plugin, the skill and the session hook are specific to Claude Code. Cursor gets
+session-start context through its own hook, and other clients use the MCP
+server or a generated <code>AGENTS.md</code>.</p>
+<h3 id="does-it-send-my-code-to-a-model-to-build-the-map"><a class="anchor" href="#does-it-send-my-code-to-a-model-to-build-the-map" aria-hidden="true" tabindex="-1">#</a>Does it send my code to a model to build the map?</h3>
+<p>No. The map is pattern-matching over committed files, and nothing in the graph
+is a model&#39;s guess. Claude is used for prose only: the recaps, the digests,
+session notes and playbooks.</p>
+<h3 id="does-it-need-a-clone-of-every-repo-on-my-machine"><a class="anchor" href="#does-it-need-a-clone-of-every-repo-on-my-machine" aria-hidden="true" tabindex="-1">#</a>Does it need a clone of every repo on my machine?</h3>
+<p><code>orgami scan</code> shallow-clones every non-archived, non-fork repo once, on one
+machine. Teammates who run <code>orgami join</code> pick up the map without scanning or
+cloning.</p>
+<p class="src">Source: <a href="https://github.com/Oldault/orgami/blob/main/docs/give-claude-code-context-across-repos.md">docs/give-claude-code-context-across-repos.md</a> · updated 2026-12-16</p>
+</article>
+</main>
+<footer class="foot">
+  <nav aria-label="Documentation">
+    <p><a href="/">orgami</a> · <a href="/docs">Documentation</a></p>
+    <ul>
+      <li><a href="/notes">Five people, one memory</a></li>
+      <li><a href="/give-claude-code-context-across-repos">How to give Claude Code context across all your repositories</a></li>
+      <li><a href="/map-dependencies-between-repos">How to map dependencies between repositories in a GitHub organization</a></li>
+      <li><a href="/install">Installing orgami by hand</a></li>
+      <li><a href="/layout">Layout</a></li>
+      <li><a href="/backstage-alternative">orgami vs Backstage</a></li>
+      <li><a href="/agents">Other agents</a></li>
+      <li><a href="/map">The map</a></li>
+      <li><a href="/depth">The symbol layer</a></li>
+      <li><a href="/web">The whole map as one page</a></li>
+      <li><a href="/playbooks">The work that keeps coming round</a></li>
+      <li><a href="/testing">Trying orgami</a></li>
+      <li><a href="/live">What is actually running</a></li>
+      <li><a href="/dns">What the org has an account with</a></li>
+      <li><a href="/advise">What you are paying for twice</a></li>
+    </ul>
+  </nav>
+</footer>
+<!-- Cloudflare Web Analytics: installed by hand because the zone's automatic injection never reached pages served from the Worker's assets. -->
+<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "2639f928d06e491984f916d70fa7e7cb"}'></script>
+</body>
+</html>

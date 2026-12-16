@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>orgami vs Backstage — orgami</title>
+<meta name="description" content="orgami is a lightweight Backstage alternative: it maps a GitHub organization from what is already committed, with no YAML to keep and nothing to host.">
+<link rel="canonical" href="https://orgami.dev/backstage-alternative">
+<link rel="icon" href="/favicon.ico" sizes="48x48">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="apple-touch-icon" href="/brand/apple-touch-icon.png">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="orgami">
+<meta property="og:title" content="orgami vs Backstage — orgami">
+<meta property="og:description" content="orgami is a lightweight Backstage alternative: it maps a GitHub organization from what is already committed, with no YAML to keep and nothing to host.">
+<meta property="og:url" content="https://orgami.dev/backstage-alternative">
+<meta property="og:image" content="https://orgami.dev/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="orgami vs Backstage — orgami">
+<meta name="twitter:description" content="orgami is a lightweight Backstage alternative: it maps a GitHub organization from what is already committed, with no YAML to keep and nothing to host.">
+<meta name="twitter:image" content="https://orgami.dev/og.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=Instrument+Sans:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/site.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "TechArticle",
+      "headline": "orgami vs Backstage",
+      "description": "orgami is a lightweight Backstage alternative: it maps a GitHub organization from what is already committed, with no YAML to keep and nothing to host.",
+      "url": "https://orgami.dev/backstage-alternative",
+      "dateModified": "2026-12-16",
+      "author": {
+        "@type": "Organization",
+        "name": "orgami",
+        "url": "https://orgami.dev/"
+      },
+      "publisher": {
+        "@type": "Organization",
+        "name": "orgami",
+        "url": "https://orgami.dev/"
+      },
+      "image": "https://orgami.dev/og.png",
+      "mainEntityOfPage": "https://orgami.dev/backstage-alternative"
+    },
+    {
+      "@type": "BreadcrumbList",
+      "itemListElement": [
+        {
+          "@type": "ListItem",
+          "position": 1,
+          "name": "orgami",
+          "item": "https://orgami.dev/"
+        },
+        {
+          "@type": "ListItem",
+          "position": 2,
+          "name": "Docs",
+          "item": "https://orgami.dev/docs"
+        },
+        {
+          "@type": "ListItem",
+          "position": 3,
+          "name": "orgami vs Backstage",
+          "item": "https://orgami.dev/backstage-alternative"
+        }
+      ]
+    }
+  ]
+}
+</script>
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header class="bar">
+  <a class="brand" href="/"><img src="/brand/logo-440.png" width="28" height="28" alt="">orgami</a>
+  <nav aria-label="Site">
+    <a href="/docs">Docs</a>
+    <a href="https://github.com/Oldault/orgami">GitHub</a>
+    <a href="/install">Install</a>
+  </nav>
+</header>
+<main id="content">
+<article class="doc">
+<h1 id="orgami-vs-backstage"><a class="anchor" href="#orgami-vs-backstage" aria-hidden="true" tabindex="-1">#</a>orgami vs Backstage</h1>
+<p>orgami is a lightweight Backstage alternative: it maps a GitHub organization from what is already committed, with no YAML to keep and nothing to host.</p>
+<h2 id="what-is-backstage"><a class="anchor" href="#what-is-backstage" aria-hidden="true" tabindex="-1">#</a>What is Backstage?</h2>
+<p>Backstage is Spotify&#39;s open-source developer portal, now a CNCF project. Its
+core is a software catalog. Each repository describes itself in a
+<code>catalog-info.yaml</code> file: the component, its owner, its system, the APIs it
+provides and consumes. Backstage reads those files and builds the catalog from
+them.</p>
+<p>Around the catalog sits a large plugin ecosystem, TechDocs for documentation
+written next to the code, and scaffolder templates that create a new service
+from a form. It runs as a Node.js application with a database behind it, and a
+production install is usually owned by a platform team that upgrades it, writes
+plugins and keeps the descriptor files honest.</p>
+<h2 id="what-is-orgami"><a class="anchor" href="#what-is-orgami" aria-hidden="true" tabindex="-1">#</a>What is orgami?</h2>
+<p>orgami is a bash CLI that maps every repository in a GitHub organization: what
+each one is, how to run and test it, what it talks to and where it deploys. It
+reads what is already committed, so there is no descriptor file to write. Every
+edge in the map carries the <code>file:line</code> it came from.</p>
+<p>It is built for the size of team where everyone touches everything: no
+architect holding the diagram, no wiki that survived the last three months, and
+a new hire or a coding agent expected to be useful on day one. The map is plain
+files on disk. There is no daemon, no database and no server.</p>
+<h2 id="how-do-orgami-and-backstage-compare"><a class="anchor" href="#how-do-orgami-and-backstage-compare" aria-hidden="true" tabindex="-1">#</a>How do orgami and Backstage compare?</h2>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>Backstage</th>
+<th>orgami</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Where the catalog comes from</td>
+<td><code>catalog-info.yaml</code> files people write and maintain</td>
+<td>what is already committed: workflows, Dockerfiles, <code>fly.toml</code>, <code>.env.example</code>, manifests, routes</td>
+</tr>
+<tr>
+<td>Evidence for a relationship</td>
+<td>whatever the descriptor declares</td>
+<td>the <code>file:line</code> it came from, marked extracted or inferred</td>
+</tr>
+<tr>
+<td>What runs it</td>
+<td>a hosted Node.js app and a database</td>
+<td>bash, <code>gh</code>, <code>jq</code>, <code>fzf</code>, <code>gum</code>, and a timer</td>
+</tr>
+<tr>
+<td>Interface</td>
+<td>a web portal</td>
+<td>a terminal view, <code>orgami query</code>, and one static HTML page from <code>orgami web</code></td>
+</tr>
+<tr>
+<td>Extending it</td>
+<td>plugins</td>
+<td>none; the map is JSON and markdown on disk</td>
+</tr>
+<tr>
+<td>Creating new services</td>
+<td>scaffolder templates</td>
+<td>not covered</td>
+</tr>
+<tr>
+<td>Docs</td>
+<td>TechDocs</td>
+<td><code>ARCHITECTURE.md</code>, per-repo cards, runbooks, <code>CONVENTIONS.md</code>, <code>DECISIONS.md</code>, generated</td>
+</tr>
+<tr>
+<td>Coding agents</td>
+<td>not its focus</td>
+<td>session-start context in Claude Code and Cursor, an MCP server for other clients</td>
+</tr>
+<tr>
+<td>Team memory</td>
+<td>not part of the core catalog</td>
+<td><code>orgami note</code>, read by every agent at session start</td>
+</tr>
+<tr>
+<td>Who runs it</td>
+<td>usually a platform team</td>
+<td>whoever ran <code>orgami init</code>; the rest of the team runs <code>orgami join</code></td>
+</tr>
+</tbody></table>
+<h2 id="when-is-backstage-the-better-choice"><a class="anchor" href="#when-is-backstage-the-better-choice" aria-hidden="true" tabindex="-1">#</a>When is Backstage the better choice?</h2>
+<p>Backstage is the better choice when the organization is large enough that a
+portal is a product in its own right.</p>
+<ul>
+<li><strong>Hundreds of engineers.</strong> A web portal with search, ownership and team pages
+serves people who will never open a terminal tool for this.</li>
+<li><strong>You need the plugin ecosystem.</strong> If you want CI status, on-call, cost and
+security findings in one UI, Backstage already has plugins for many of them.</li>
+<li><strong>Self-service scaffolding.</strong> Templates that create a repository, wire CI and
+register the service are something orgami does not do at all.</li>
+<li><strong>Declared ownership.</strong> A catalog where every component names its owning team
+is a deliberate record. orgami does not have an ownership model.</li>
+<li><strong>You already have a platform team.</strong> The cost of running Backstage is mostly
+people. If they exist, it is a reasonable use of them.</li>
+</ul>
+<h2 id="when-does-orgami-fit"><a class="anchor" href="#when-does-orgami-fit" aria-hidden="true" tabindex="-1">#</a>When does orgami fit?</h2>
+<p>orgami fits when nobody&#39;s job is to keep a catalog current, which is most small
+teams.</p>
+<ul>
+<li><strong>No YAML to maintain.</strong> The map comes from deploy configuration, compose
+files, <code>.env.example</code>, dependency manifests and source. A descriptor file
+that nobody updates is wrong in a way the reader cannot see; a <code>file:line</code>
+can be opened.</li>
+<li><strong>Claims you can check.</strong> Most edges are extracted from a literal string in a
+committed file. A few are inferred, such as two repos reading the same
+environment variable, and every view marks them. A missing edge means &quot;not
+found in committed configuration&quot;, never &quot;not connected&quot;.</li>
+<li><strong>Nothing to host.</strong> Install, sign in with <code>gh</code>, run <code>orgami init</code>. The map,
+the weekly recap and the notes are plain files that diff cleanly in git.</li>
+<li><strong>Coding agents are the main reader.</strong> Opening Claude Code or Cursor in a
+mapped checkout puts the repo&#39;s stack, commands, linked repos and team notes
+into the session. See <a href="/agents">agents.md</a>.</li>
+<li><strong>More than a catalog.</strong> Weekly and daily digests where <code>jq</code> computes every
+number, a team memory, playbooks, a reading of what is deployed and what the
+org pays for. See <a href="/map">map.md</a>.</li>
+</ul>
+<p>orgami cannot see what is not in a repository. Services wired together by
+runtime environment variables, a service mesh or a shared gateway leave no
+trace in committed files, so they do not appear in the map.</p>
+<h2 id="how-do-i-try-orgami"><a class="anchor" href="#how-do-i-try-orgami" aria-hidden="true" tabindex="-1">#</a>How do I try orgami?</h2>
+<p>On macOS, Linux or WSL:</p>
+<pre><code class="language-bash">curl -fsSL https://raw.githubusercontent.com/Oldault/orgami/main/bootstrap.sh | bash
+gh auth login
+orgami init
+</code></pre>
+<p>To see it on a public organization first:</p>
+<pre><code class="language-bash">orgami init demo --org honojs --no-docs &amp;&amp; orgami scan &amp;&amp; orgami brief hono
+</code></pre>
+<p>Installing by hand, Windows, and pinning a team to a release are in
+<a href="/install">install.md</a>. <a href="/testing">testing.md</a> is the fifteen-minute
+version of a trial.</p>
+<h2 id="faq"><a class="anchor" href="#faq" aria-hidden="true" tabindex="-1">#</a>FAQ</h2>
+<h3 id="can-orgami-read-backstage-catalog-infoyaml-files"><a class="anchor" href="#can-orgami-read-backstage-catalog-infoyaml-files" aria-hidden="true" tabindex="-1">#</a>Can orgami read Backstage <code>catalog-info.yaml</code> files?</h3>
+<p>The docs do not list <code>catalog-info.yaml</code> among the files the scan reads. orgami
+builds its map from deployment, configuration, manifest and source files. See
+the full list in <a href="/map">map.md</a>.</p>
+<h3 id="does-orgami-need-a-server-or-a-database"><a class="anchor" href="#does-orgami-need-a-server-or-a-database" aria-hidden="true" tabindex="-1">#</a>Does orgami need a server or a database?</h3>
+<p>No. It is bash and plain files under <code>~/.orgami/&lt;company&gt;/</code>. <code>orgami web</code> writes
+one static HTML file, and nothing listens on a port. <code>orgami mcp</code> and
+<code>orgami depth</code> are optional and need <code>python3</code>.</p>
+<h3 id="does-orgami-work-with-gitlab-or-bitbucket"><a class="anchor" href="#does-orgami-work-with-gitlab-or-bitbucket" aria-hidden="true" tabindex="-1">#</a>Does orgami work with GitLab or Bitbucket?</h3>
+<p>orgami maps GitHub organizations, not personal accounts, and reads them through
+a signed-in <code>gh</code>. Other hosts are not supported.</p>
+<p class="src">Source: <a href="https://github.com/Oldault/orgami/blob/main/docs/backstage-alternative.md">docs/backstage-alternative.md</a> · updated 2026-12-16</p>
+</article>
+</main>
+<footer class="foot">
+  <nav aria-label="Documentation">
+    <p><a href="/">orgami</a> · <a href="/docs">Documentation</a></p>
+    <ul>
+      <li><a href="/notes">Five people, one memory</a></li>
+      <li><a href="/give-claude-code-context-across-repos">How to give Claude Code context across all your repositories</a></li>
+      <li><a href="/map-dependencies-between-repos">How to map dependencies between repositories in a GitHub organization</a></li>
+      <li><a href="/install">Installing orgami by hand</a></li>
+      <li><a href="/layout">Layout</a></li>
+      <li><a href="/backstage-alternative">orgami vs Backstage</a></li>
+      <li><a href="/agents">Other agents</a></li>
+      <li><a href="/map">The map</a></li>
+      <li><a href="/depth">The symbol layer</a></li>
+      <li><a href="/web">The whole map as one page</a></li>
+      <li><a href="/playbooks">The work that keeps coming round</a></li>
+      <li><a href="/testing">Trying orgami</a></li>
+      <li><a href="/live">What is actually running</a></li>
+      <li><a href="/dns">What the org has an account with</a></li>
+      <li><a href="/advise">What you are paying for twice</a></li>
+    </ul>
+  </nav>
+</footer>
+<!-- Cloudflare Web Analytics: installed by hand because the zone's automatic injection never reached pages served from the Worker's assets. -->
+<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "2639f928d06e491984f916d70fa7e7cb"}'></script>
+</body>
+</html>

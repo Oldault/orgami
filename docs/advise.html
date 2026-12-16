@@ -1,0 +1,334 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>What you are paying for twice — orgami</title>
+<meta name="description" content="orgami scan already finds the third parties an organization's code names — the package in the manifest, the variable in the env file, the hostname in the…">
+<link rel="canonical" href="https://orgami.dev/advise">
+<link rel="icon" href="/favicon.ico" sizes="48x48">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="apple-touch-icon" href="/brand/apple-touch-icon.png">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="orgami">
+<meta property="og:title" content="What you are paying for twice — orgami">
+<meta property="og:description" content="orgami scan already finds the third parties an organization's code names — the package in the manifest, the variable in the env file, the hostname in the…">
+<meta property="og:url" content="https://orgami.dev/advise">
+<meta property="og:image" content="https://orgami.dev/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="What you are paying for twice — orgami">
+<meta name="twitter:description" content="orgami scan already finds the third parties an organization's code names — the package in the manifest, the variable in the env file, the hostname in the…">
+<meta name="twitter:image" content="https://orgami.dev/og.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=Instrument+Sans:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/site.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "TechArticle",
+      "headline": "What you are paying for twice",
+      "description": "orgami scan already finds the third parties an organization's code names — the package in the manifest, the variable in the env file, the hostname in the…",
+      "url": "https://orgami.dev/advise",
+      "dateModified": "2026-11-06",
+      "author": {
+        "@type": "Organization",
+        "name": "orgami",
+        "url": "https://orgami.dev/"
+      },
+      "publisher": {
+        "@type": "Organization",
+        "name": "orgami",
+        "url": "https://orgami.dev/"
+      },
+      "image": "https://orgami.dev/og.png",
+      "mainEntityOfPage": "https://orgami.dev/advise"
+    },
+    {
+      "@type": "BreadcrumbList",
+      "itemListElement": [
+        {
+          "@type": "ListItem",
+          "position": 1,
+          "name": "orgami",
+          "item": "https://orgami.dev/"
+        },
+        {
+          "@type": "ListItem",
+          "position": 2,
+          "name": "Docs",
+          "item": "https://orgami.dev/docs"
+        },
+        {
+          "@type": "ListItem",
+          "position": 3,
+          "name": "What you are paying for twice",
+          "item": "https://orgami.dev/advise"
+        }
+      ]
+    }
+  ]
+}
+</script>
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header class="bar">
+  <a class="brand" href="/"><img src="/brand/logo-440.png" width="28" height="28" alt="">orgami</a>
+  <nav aria-label="Site">
+    <a href="/docs">Docs</a>
+    <a href="https://github.com/Oldault/orgami">GitHub</a>
+    <a href="/install">Install</a>
+  </nav>
+</header>
+<main id="content">
+<article class="doc">
+<h1 id="what-you-are-paying-for-twice"><a class="anchor" href="#what-you-are-paying-for-twice" aria-hidden="true" tabindex="-1">#</a>What you are paying for twice</h1>
+<p><code>orgami scan</code> already finds the third parties an organization&#39;s code names — the
+package in the manifest, the variable in the env file, the hostname in the
+config. Each one lands in the map as a <code>vendor</code> node with the <code>file:line</code> it was
+matched on.</p>
+<p><code>orgami dns</code> finds the other half — the vendors no repository will ever mention,
+read out of the organization&#39;s own public DNS and written to <code>map/dns.json</code>.</p>
+<p><code>orgami advise</code> reads both back and asks the question nobody has time to ask
+manually: is anything here being paid for twice?</p>
+<pre><code class="language-bash">orgami advise                  # the report, ranked
+orgami advise --json           # the same thing, machine-readable
+orgami advise --stale-days 90  # a stricter idea of &quot;nobody touches this&quot;
+orgami advise --all            # including what the team has already answered
+</code></pre>
+<p>It writes two files next to the rest of the map:</p>
+<pre><code>~/.orgami/&lt;company&gt;/map/advise.json    one row per proposal, with its evidence
+~/.orgami/&lt;company&gt;/map/ADVISE.md      the same thing, rendered
+</code></pre>
+<h2 id="what-it-will-not-do"><a class="anchor" href="#what-it-will-not-do" aria-hidden="true" tabindex="-1">#</a>What it will not do</h2>
+<p>It has never seen an invoice, a contract, a seat count or a credential, and it
+makes no network call of any kind. So it cannot tell you what anything costs,
+and it does not try to: with no money in the picture, proposals are ranked by
+confidence first and blast radius second — how many repositories an answer would
+touch.</p>
+<p>Everything it says is already in the local cache — the map from <code>orgami scan</code>,
+and the DNS reading from <code>orgami dns</code> if somebody has taken one. A vendor that
+does not appear was <strong>not found in committed configuration</strong> and not found in
+public DNS, which is not the same fact as not being in use: a subscription
+somebody pays for on a personal card, or wires in through a dashboard, leaves
+neither a file nor a record to match.</p>
+<p>Nothing here is written by a model. Every number in the report is computed by
+<code>lib/advise.jq</code>, and every claim carries the path and line it came from.</p>
+<h2 id="two-sources-unioned"><a class="anchor" href="#two-sources-unioned" aria-hidden="true" tabindex="-1">#</a>Two sources, unioned</h2>
+<p>Code names what the organization <em>calls</em>. DNS names what it has an <em>account</em>
+with, and at the top of a bill those are almost disjoint sets — nothing in a
+repository mentions Google Workspace, and no DNS record mentions the Stripe SDK.
+So the two are unioned per vendor rather than merged, and every piece of
+evidence keeps its source all the way to the page:</p>
+<table>
+<thead>
+<tr>
+<th>Vendor</th>
+<th>Source</th>
+<th>Where</th>
+<th>Found in</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Stripe</td>
+<td>code</td>
+<td>web</td>
+<td><code>web/package.json:31</code></td>
+</tr>
+<tr>
+<td>Stripe</td>
+<td>dns</td>
+<td>acme.com</td>
+<td><code>TXT acme.com &quot;stripe-verification=421fc24e…&quot; (dig 2026-08-19)</code></td>
+</tr>
+</tbody></table>
+<p>A vendor both agree on is a stronger claim than either alone, and the proposal
+about it says so. A proposal resting only on a DNS record says that too — it has
+no <code>file:line</code>, because there is no file. Run <code>orgami dns</code> before reading this
+and the report gets larger and more honest; the header says whether a reading
+exists and how old it is, because a vendor&#39;s absence means different things
+depending on the answer.</p>
+<h2 id="the-five-things-it-looks-for"><a class="anchor" href="#the-five-things-it-looks-for" aria-hidden="true" tabindex="-1">#</a>The five things it looks for</h2>
+<p><strong>Two vendors doing the same job.</strong> Every vendor in the catalogue carries a
+category — payments, error-tracking, observability. The one wired into the
+fewest repositories is named as the consolidation candidate, because it is the
+cheapest to fold into the other. High confidence: the categories are declared,
+not guessed.</p>
+<p>It only fires on categories whose vendors are genuinely substitutes. Two error
+trackers is a duplicate; two mail providers and two help desks are duplicates.
+Six hosting providers is a normal organization — AWS for the data pipeline,
+Vercel for the marketing site, Heroku for the thing nobody has migrated yet —
+and &quot;Azure is the least wired in, so fold it into the others&quot; is bad advice
+delivered at high confidence, which costs more than the finding was worth. The
+allow-list is <code>substitutable_categories</code> in <code>lib/advise.jq</code>, with the reasoning
+for each category beside it. Everything not on it — hosting, databases, CDNs,
+model providers, analytics, auth — is treated as a category where vendors
+coexist by design, and the report says which categories it held back on rather
+than dropping them silently.</p>
+<p><strong>A vendor in one repository.</strong> Not a problem by itself — it is a note about
+blast radius. Dropping it, or folding it into something already in the map,
+changes one repository. Medium confidence.</p>
+<p><strong>A vendor wired into a repository nobody touches.</strong> The edge is real and the
+code is idle, which is the shape of a subscription still being billed for a
+service nothing calls. The threshold is 180 days since the last push, settable
+per organization:</p>
+<pre><code class="language-bash">jq &#39;.advise_stale_days = 90&#39; ~/.orgami/&lt;company&gt;/config.json
+</code></pre>
+<p>High confidence when the repository commits to the vendor — a package, a
+terraform provider, a workflow action, an environment variable — since the date
+comes from GitHub&#39;s own record of the repository, not from an inference. Medium
+when the only evidence is a hostname in a URL, a Google Fonts stylesheet or an
+OAuth scope URL for example, which is a mention rather than an account.</p>
+<p><strong>An account nothing in the code accounts for.</strong> A vendor public DNS names and
+no repository does — the workspace suite, the applicant tracker, the design
+tool. Not a duplicate and not an oversight: a subscription no repository was
+ever going to mention, put in front of whoever has to renew it. <code>orgami scan</code>
+alone can never produce one of these. High confidence when a verification token,
+an MX record or a DMARC destination is behind it, since each of those is an
+account of its own; medium when it rests on an SPF include, a CNAME or a
+nameserver, which is often infrastructure the map already knows under another
+name. A record that names no product is not a subscription at all: a lone
+<code>google-site-verification</code> token is made by Search Console, which is free, as
+often as by Workspace, and a lone <code>MS=</code> token by a free Entra tenant as often as
+by Microsoft 365, so their rows carry <code>no-bill</code> in <code>lib/vendors.tsv</code> and this
+rule skips them. Google Workspace and Microsoft 365 are proposed only from
+their MX or SPF records.</p>
+<p><strong>A variable declared for an SDK that was never wired.</strong> A vendor matched in a
+repository by an environment variable and by nothing stronger — no package in
+any package manifest the scan read (workspace packages included), no terraform
+provider, no workflow action, no vendor config file and no call to the vendor&#39;s
+API host in the code. Usually a spike that
+was abandoned with the variable left behind, occasionally a live integration
+wired through something this scan does not read. Medium confidence, and the
+declaring line is right there to check.</p>
+<p>Not every vendor has an SDK to be missing. A Slack incoming webhook is a URL you
+POST to, Google Analytics is a script tag, and Vercel injects <code>VERCEL_*</code> into
+its own builds — for all three, a variable with no package behind it is the
+finished integration rather than an abandoned one. Those vendors carry <code>no-sdk</code>
+in the <code>flags</code> column of <code>lib/vendors.tsv</code> and this rule skips them. The flag is
+not for a vendor that has a real SDK and also happens to offer a webhook: Sentry
+and Stripe do not get it.</p>
+<h2 id="what-it-holds-back-and-says-so"><a class="anchor" href="#what-it-holds-back-and-says-so" aria-hidden="true" tabindex="-1">#</a>What it holds back, and says so</h2>
+<p>Each of those restraints is policy, and policy that quietly deletes a finding
+is policy nobody can argue with. So the report carries a <strong>Not proposed, on
+purpose</strong> section naming every category it declined to call a duplicate,
+every vendor-and-repository pair the <code>no-sdk</code> flag took off the list, each with
+the id the proposal would have had, every vendor the <code>no-bill</code> flag kept out of
+the DNS-only rule (<code>excluded.dns_no_bill</code>), and the DNS records on domains not
+known to be the organization&#39;s (<code>excluded.dns_unverified</code>), which are held back
+and listed rather than proposed:</p>
+<pre><code>- **hosting** — AWS, Google Cloud, Heroku, Vercel, Netlify, Microsoft Azure ·
+  `duplicate-category:hosting:aws+azure+gcp+heroku+netlify+vercel`
+- **Slack** in 6 repositories — `ghost-env-var:slack@api`, …
+</code></pre>
+<p>The same thing is in <code>advise.json</code> under <code>excluded</code>, together with the full
+allow-list of substitutable categories, so a reader who thinks two search
+vendors <em>is</em> a duplicate can see what the map found, see that the policy
+disagreed, and go and change the list.</p>
+<h2 id="saying-no-once"><a class="anchor" href="#saying-no-once" aria-hidden="true" tabindex="-1">#</a>Saying no, once</h2>
+<p>This is the part that decides whether the report is worth opening a second time.</p>
+<p>Most of what a first run turns up is deliberate. Two payment processors because
+of tax residency. A vendor in one repo because that repo is the only thing that
+should talk to it. A report that asks again every Monday is a report nobody
+reads by March.</p>
+<p>So every proposal has a stable id, derived from what it is about rather than
+from a hash of the run:</p>
+<pre><code>duplicate-category:payments:paddle+stripe
+orphan-vendor:sentry@legacy
+ghost-env-var:twilio@api
+single-repo-vendor:posthog
+dns-only-vendor:google-workspace
+</code></pre>
+<p>The same situation produces the same id every time, which is what makes an
+answer stick. Answer one and it is gone:</p>
+<pre><code class="language-bash">orgami advise --reject orphan-vendor:sentry@legacy \
+  &quot;legacy is frozen for a lawsuit, and Sentry has to keep receiving from it until it settles&quot;
+</code></pre>
+<p>The reason is not optional, because the reason is the valuable half. That
+rejection is an ordinary <code>orgami note</code>: it is tagged <code>advise-suppressed</code>, filed
+against the repository it concerns when it concerns exactly one, screened for
+credentials like every other note, synced to the docs repo, and read back into
+every agent&#39;s session brief. Six months from now the next person to wonder why
+<code>legacy</code> still has Sentry in it finds the answer on the repo&#39;s own page rather
+than in a spreadsheet.</p>
+<p><code>orgami advise --all</code> shows what has been answered and who answered it.
+<code>orgami notes --tag advise-suppressed</code> is the same list without the report
+around it. To change an answer, supersede the note the way you would supersede
+any other:</p>
+<pre><code class="language-bash">orgami note --supersede &lt;note-id&gt; --repo legacy &quot;the lawsuit settled; Sentry can go&quot;
+</code></pre>
+<p>An advisory list that gets shorter every month is the one that is working.</p>
+<h2 id="it-keeps-score"><a class="anchor" href="#it-keeps-score" aria-hidden="true" tabindex="-1">#</a>It keeps score</h2>
+<p>Every id ever raised stays in <code>advise.json</code> under <code>history</code>, with the day it
+was first and last seen, carried forward from one run to the next. Against
+that record each id has one of three fates: still <strong>open</strong>; <strong>rejected</strong>,
+which is a note; or <strong>resolved</strong> — no longer proposed and never rejected, so
+the situation it named went away (or the map under it changed; the record
+cannot tell those apart, and the report says so).</p>
+<p>Once the team has answered anything, the report opens with the tally per kind:</p>
+<pre><code>| Kind                 | raised | still open | resolved | rejected |
+| `duplicate-category` |      4 |          1 |        2 |        1 |
+| `ghost-env-var`      |      9 |          2 |        1 |        6 — rejected more than resolved, ranked lower |
+</code></pre>
+<p>A kind answered three times or more and rejected more often than resolved is
+<strong>noisy</strong>: its proposals rank below the others of their confidence, and each
+one says so on its own row. Nothing is hidden by it — the same rule that keeps
+&quot;not proposed, on purpose&quot; visible keeps a noisy kind on the list. It is the
+one number that says whether a rule in <code>lib/advise.jq</code> is earning its place.</p>
+<h2 id="telling-it-what-things-cost"><a class="anchor" href="#telling-it-what-things-cost" aria-hidden="true" tabindex="-1">#</a>Telling it what things cost</h2>
+<p>The report has never seen an invoice and never will. What a person knows, they
+can type:</p>
+<pre><code class="language-bash">orgami cost stripe 1240.50                       # per month, in EUR, by default
+orgami cost docusign 480 --per year --note &quot;one seat, renewed each June&quot;
+orgami cost sendgrid 89 --currency USD
+orgami cost --list                               # the figures recorded, who and when
+orgami cost --remove sendgrid                    # drop one
+</code></pre>
+<p>Each figure is one row in <code>map/costs.json</code> — amount, period, currency, who
+typed it, when, and the note if there was one — and the vendor has to be one
+the map or the DNS reading already knows. A name nothing else can find is
+refused with the nearest ones, because a cost against a vendor no file names
+would be the first fact in the map with no evidence beneath it. The default
+currency is <code>EUR</code>, or <code>currency</code> in the company config.</p>
+<p>A figure is a human&#39;s claim, not the tool&#39;s, and it is treated that way
+everywhere it appears: with the name and the date beside it, never mixed into
+the counts. Proposals stay ranked by confidence and blast radius; a figure is
+shown beside the reach and does not move the rank. The vendors view of
+<code>orgami web</code> sums a category only when every vendor in it has a figure in one
+currency — a partial total is a lie, so it says &quot;1 of 2 vendors costed&quot;
+instead.</p>
+<p>The figures are what the organization pays, and a docs repo may be public, so
+<code>orgami publish</code> leaves <code>costs.json</code> on the machine and renders the published
+page without it unless the company config says <code>&quot;publish_costs&quot;: true</code>.</p>
+<p class="src">Source: <a href="https://github.com/Oldault/orgami/blob/main/docs/advise.md">docs/advise.md</a> · updated 2026-11-06</p>
+</article>
+</main>
+<footer class="foot">
+  <nav aria-label="Documentation">
+    <p><a href="/">orgami</a> · <a href="/docs">Documentation</a></p>
+    <ul>
+      <li><a href="/notes">Five people, one memory</a></li>
+      <li><a href="/give-claude-code-context-across-repos">How to give Claude Code context across all your repositories</a></li>
+      <li><a href="/map-dependencies-between-repos">How to map dependencies between repositories in a GitHub organization</a></li>
+      <li><a href="/install">Installing orgami by hand</a></li>
+      <li><a href="/layout">Layout</a></li>
+      <li><a href="/backstage-alternative">orgami vs Backstage</a></li>
+      <li><a href="/agents">Other agents</a></li>
+      <li><a href="/map">The map</a></li>
+      <li><a href="/depth">The symbol layer</a></li>
+      <li><a href="/web">The whole map as one page</a></li>
+      <li><a href="/playbooks">The work that keeps coming round</a></li>
+      <li><a href="/testing">Trying orgami</a></li>
+      <li><a href="/live">What is actually running</a></li>
+      <li><a href="/dns">What the org has an account with</a></li>
+      <li><a href="/advise">What you are paying for twice</a></li>
+    </ul>
+  </nav>
+</footer>
+<!-- Cloudflare Web Analytics: installed by hand because the zone's automatic injection never reached pages served from the Worker's assets. -->
+<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "2639f928d06e491984f916d70fa7e7cb"}'></script>
+</body>
+</html>

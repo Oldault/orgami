@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Five people, one memory — orgami</title>
+<meta name="description" content="The map and the recaps are generated. What a team knows is not — the cause someone found at 2am, the reason the obvious fix does not work, the step…">
+<link rel="canonical" href="https://orgami.dev/notes">
+<link rel="icon" href="/favicon.ico" sizes="48x48">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="apple-touch-icon" href="/brand/apple-touch-icon.png">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="orgami">
+<meta property="og:title" content="Five people, one memory — orgami">
+<meta property="og:description" content="The map and the recaps are generated. What a team knows is not — the cause someone found at 2am, the reason the obvious fix does not work, the step…">
+<meta property="og:url" content="https://orgami.dev/notes">
+<meta property="og:image" content="https://orgami.dev/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Five people, one memory — orgami">
+<meta name="twitter:description" content="The map and the recaps are generated. What a team knows is not — the cause someone found at 2am, the reason the obvious fix does not work, the step…">
+<meta name="twitter:image" content="https://orgami.dev/og.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=Instrument+Sans:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/site.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "TechArticle",
+      "headline": "Five people, one memory",
+      "description": "The map and the recaps are generated. What a team knows is not — the cause someone found at 2am, the reason the obvious fix does not work, the step…",
+      "url": "https://orgami.dev/notes",
+      "dateModified": "2026-11-06",
+      "author": {
+        "@type": "Organization",
+        "name": "orgami",
+        "url": "https://orgami.dev/"
+      },
+      "publisher": {
+        "@type": "Organization",
+        "name": "orgami",
+        "url": "https://orgami.dev/"
+      },
+      "image": "https://orgami.dev/og.png",
+      "mainEntityOfPage": "https://orgami.dev/notes"
+    },
+    {
+      "@type": "BreadcrumbList",
+      "itemListElement": [
+        {
+          "@type": "ListItem",
+          "position": 1,
+          "name": "orgami",
+          "item": "https://orgami.dev/"
+        },
+        {
+          "@type": "ListItem",
+          "position": 2,
+          "name": "Docs",
+          "item": "https://orgami.dev/docs"
+        },
+        {
+          "@type": "ListItem",
+          "position": 3,
+          "name": "Five people, one memory",
+          "item": "https://orgami.dev/notes"
+        }
+      ]
+    }
+  ]
+}
+</script>
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header class="bar">
+  <a class="brand" href="/"><img src="/brand/logo-440.png" width="28" height="28" alt="">orgami</a>
+  <nav aria-label="Site">
+    <a href="/docs">Docs</a>
+    <a href="https://github.com/Oldault/orgami">GitHub</a>
+    <a href="/install">Install</a>
+  </nav>
+</header>
+<main id="content">
+<article class="doc">
+<h1 id="five-people-one-memory"><a class="anchor" href="#five-people-one-memory" aria-hidden="true" tabindex="-1">#</a>Five people, one memory</h1>
+<p>The map and the recaps are generated. What a team knows is not — the cause
+someone found at 2am, the reason the obvious fix does not work, the step missing
+from the README. <code>orgami note</code> records that, and the docs repo syncs it.</p>
+<pre><code class="language-bash">orgami note --repo honox &quot;Island components cannot access the Context object.
+             Read the value in the page and pass it to the island as a prop.&quot;
+orgami notes --repo honox
+orgami sync
+</code></pre>
+<p><code>--repo</code> has to name a repository the map holds; case does not matter, and the
+note is filed under the map&#39;s spelling. A name the map does not hold is refused
+with the closest ones it does, and leaving <code>--repo</code> out files an org-wide note.
+<code>orgami notes</code> and <code>orgami stale</code> with no notes say so and exit 0; <code>stale</code>
+takes a whole number of days.</p>
+<p>Three things keep this from turning into a landfill or a leak.</p>
+<h2 id="a-note-holds-a-fact-a-playbook-holds-a-procedure"><a class="anchor" href="#a-note-holds-a-fact-a-playbook-holds-a-procedure" aria-hidden="true" tabindex="-1">#</a>A note holds a fact; a playbook holds a procedure</h2>
+<p>Some work is not one fact. A repository holds thirty fetchers and the job is
+fixing another one — nothing surprising, which is why nobody writes it down, and
+why the fifth one starts where the first did. Tag a note <code>pattern</code> and give it a
+<code>--topic</code> and it becomes an instance of that job instead of a standing fact:</p>
+<pre><code class="language-bash">orgami note --repo scraphome --tag pattern --topic broken-fetcher &quot;…&quot;
+</code></pre>
+<p>Two instances under one topic write the playbook for it, and every one after
+rewrites it. See <strong><a href="/playbooks">playbooks.md</a></strong>.</p>
+<h2 id="nothing-shareable-gets-in"><a class="anchor" href="#nothing-shareable-gets-in" aria-hidden="true" tabindex="-1">#</a>Nothing shareable gets in</h2>
+<p>Before a note is written — and again before anything is pushed — it is screened
+for credentials: its text, and its file name and front matter, which are pushed
+with it. The list is <code>lib/secrets.tsv</code>, the same one that redacts a session
+transcript before the session-end note is drafted: GitHub, Anthropic, OpenAI,
+Stripe, npm, GitLab and Slack tokens, Slack webhooks, AWS keys, <code>Bearer</code> and
+<code>Authorization</code> values, passwords in URLs, <code>KEY=</code>, <code>TOKEN=</code>, <code>SECRET=</code> and
+<code>PASSWORD=</code> assignments, private key blocks, and &quot;password is X&quot;. It is
+pattern-based: a secret in a shape nobody listed can still get through. A
+screen that cannot run refuses the note rather than passing it. It is also
+screened for the name of any <em>other</em> organization configured on the same
+machine, because notes are the obvious place for one org&#39;s details to end up in
+another&#39;s repository. Either refuses the write outright. <code>orgami notes --check</code> screens
+everything already on disk, including what arrived from teammates, and also
+flags a note filed under a repo the map does not hold, with the <code>orgami prune --id</code> that archives it; <code>sync</code> holds such a note back.</p>
+<p>Writing a note from inside one organization&#39;s checkout while another is the
+current one is refused too, by comparing the checkout&#39;s git remote against the
+configured organization.</p>
+<h2 id="a-person-can-review-it-first"><a class="anchor" href="#a-person-can-review-it-first" aria-hidden="true" tabindex="-1">#</a>A person can review it first</h2>
+<p>Set <code>&quot;notes_review&quot;: true</code> in the company config and <code>orgami sync</code> opens a pull
+request instead of committing — one branch per author, reused, so syncing twice
+before review updates the same pull request rather than opening another. Notes
+reach the team only when someone merges.</p>
+<p><code>orgami review --auto</code> has Claude read each pending note and comment its
+verdict; <code>--merge</code> (or <code>&quot;notes_auto_merge&quot;: true</code>) merges what passed. It leaves
+a pull request for a person when it comes from a fork, changes anything outside
+<code>&lt;docs_path&gt;/notes/*.md</code>, cannot be fetched, moves while it is being read, or
+holds a note the reviewer gave no verdict for. A pull request counts as
+removals-only only when GitHub reports every file in it as deleted. A merge is
+pinned to the commit that was reviewed, and once rejected notes have been held
+back the pull request merges on the next review, when the branch holds only
+what passed.</p>
+<p><code>orgami review --install-check</code> puts the same screen in the docs repo&#39;s CI. It
+says what it will push and asks first (<code>--yes</code> skips the question, and is
+required with no terminal), adds the <code>screen</code> check to existing branch
+protection rather than replacing it, and pins the workflow to the orgami commit
+or tag that installed it.</p>
+<h2 id="it-gets-pruned"><a class="anchor" href="#it-gets-pruned" aria-hidden="true" tabindex="-1">#</a>It gets pruned</h2>
+<p>A note that is now wrong is replaced, not contradicted:</p>
+<pre><code class="language-bash">orgami note --supersede &lt;old-id&gt; &quot;what is true now&quot;
+orgami stale 120        # notes nobody has touched in four months
+orgami prune --superseded
+</code></pre>
+<p>A superseded note disappears from the repo pages, the notes list and every
+agent&#39;s context the moment its replacement lands. <code>orgami prune</code> moves it to
+<code>notes/archive/</code> — kept on disk, removed from the shared repository on the next
+sync. Nothing is ever deleted outright.</p>
+<p>Run inside a checkout, a note attaches itself to that repo, and from then on it
+appears on the repo&#39;s page — so the next person&#39;s agent reads it before touching
+the code. Each note is its own file, named by timestamp and author, so five
+people writing at once never produce a conflict. <code>orgami sync</code> runs on its own as
+part of <code>orgami weekly</code>.</p>
+<p>The session-start hook runs <code>orgami autosync</code>, which only takes what teammates
+wrote. Publishing your own notes, opening pull requests and the automatic
+review and merge happen there only with <code>&quot;notes_autosync&quot;: true</code> in the company
+config. <code>orgami sync</code> typed by hand pushes either way.</p>
+<h2 id="joining-an-org-someone-already-mapped"><a class="anchor" href="#joining-an-org-someone-already-mapped" aria-hidden="true" tabindex="-1">#</a>Joining an org someone already mapped</h2>
+<p>A colleague does not need to scan anything, or know where the map lives:</p>
+<pre><code class="language-bash">orgami join
+</code></pre>
+<p>Pick the organization and it finds the repo that already holds a map — probing
+every repo in the org in parallel, a couple of seconds — then pulls the map, the
+cards, the conventions, the decisions, the playbooks, the runbooks, the daily
+digests, the weekly recaps and every note out of it. One command instead of
+forty clones. Only whoever runs the weekly timer needs the checkouts.</p>
+<p>Afterwards <code>orgami sync</code> and <code>orgami sync --pull</code> take any published file the
+docs repo has and this machine lacks, and never overwrite a local one. A docs
+repo created empty keeps working after the first publish, and a <code>cache/docs</code>
+checkout left behind by an older version heals itself. <code>orgami publish</code> names
+in its commit subject the recap weeks the commit changes (<code>acme 2026-W44 recap and map</code>, <code>W44..W45 recaps and map</code>), or <code>acme map</code> when no recap changed.</p>
+<p><code>orgami join &lt;company&gt; --repo &lt;url&gt; [--path &lt;dir&gt;]</code> skips the questions, for
+scripts and for a docs repo that lives outside the org. With no terminal, bare
+<code>orgami join</code> stops and prints that form.</p>
+<p>From the docs repo&#39;s <code>settings.json</code> it takes <code>notes_review</code>,
+<code>notes_auto_merge</code> and <code>report_model</code>, and nothing else: whether your notes
+publish unread or sync on their own stays your decision, and the org, docs repo
+and workspaces come from the command line, not from the repo. A <code>graph.json</code>
+whose org is not a valid GitHub name is refused.</p>
+<p class="src">Source: <a href="https://github.com/Oldault/orgami/blob/main/docs/notes.md">docs/notes.md</a> · updated 2026-11-06</p>
+</article>
+</main>
+<footer class="foot">
+  <nav aria-label="Documentation">
+    <p><a href="/">orgami</a> · <a href="/docs">Documentation</a></p>
+    <ul>
+      <li><a href="/notes">Five people, one memory</a></li>
+      <li><a href="/give-claude-code-context-across-repos">How to give Claude Code context across all your repositories</a></li>
+      <li><a href="/map-dependencies-between-repos">How to map dependencies between repositories in a GitHub organization</a></li>
+      <li><a href="/install">Installing orgami by hand</a></li>
+      <li><a href="/layout">Layout</a></li>
+      <li><a href="/backstage-alternative">orgami vs Backstage</a></li>
+      <li><a href="/agents">Other agents</a></li>
+      <li><a href="/map">The map</a></li>
+      <li><a href="/depth">The symbol layer</a></li>
+      <li><a href="/web">The whole map as one page</a></li>
+      <li><a href="/playbooks">The work that keeps coming round</a></li>
+      <li><a href="/testing">Trying orgami</a></li>
+      <li><a href="/live">What is actually running</a></li>
+      <li><a href="/dns">What the org has an account with</a></li>
+      <li><a href="/advise">What you are paying for twice</a></li>
+    </ul>
+  </nav>
+</footer>
+<!-- Cloudflare Web Analytics: installed by hand because the zone's automatic injection never reached pages served from the Worker's assets. -->
+<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "2639f928d06e491984f916d70fa7e7cb"}'></script>
+</body>
+</html>

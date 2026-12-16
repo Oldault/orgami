@@ -6,7 +6,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 # completions/orgami.zsh is not here on purpose: bash -n and shellcheck do not
 # read zsh. test/completions_test.sh runs `zsh -n` over it instead.
-SCRIPTS=(bin/orgami install.sh script/check completions/orgami.bash)
+SCRIPTS=(bin/orgami install.sh script/check script/site completions/orgami.bash)
 while IFS= read -r f; do SCRIPTS+=("$f"); done < <(
   find lib hooks test -name '*.sh' -type f | sort
 )

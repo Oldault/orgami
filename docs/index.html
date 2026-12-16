@@ -5,11 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0d1117" media="(prefers-color-scheme: dark)">
-<title>orgami — a map of your GitHub organization you can check</title>
-<meta name="description" content="orgami maps every repository in your GitHub organization: what each one is, how to run it, what it talks to, where it deploys. It digests what the team shipped today and this week, keeps the things you only learn once, and hands all of it to your coding agent at session start. Bash, gh, jq. No daemon, no database, nothing hosted.">
+<title>orgami — a map of your GitHub organization for coding agents</title>
+<meta name="description" content="Open-source CLI that maps every repo in your GitHub organization: dependencies, deploys, notes. Context for Claude Code and coding agents, and an MCP server.">
 <meta property="og:type" content="website">
-<meta property="og:title" content="orgami — a map of your GitHub organization you can check">
-<meta property="og:description" content="Every edge carries the file:line it came from. Daily and weekly digests where jq computes the numbers. One memory for the team, handed to your coding agent at session start.">
+<meta property="og:title" content="orgami — a map of your GitHub organization for coding agents">
+<meta property="og:description" content="A map of repositories and the service dependencies across them, each edge with the file:line it came from. Context for Claude Code and coding agents at session start, and an MCP server. MIT, nothing hosted.">
 <meta property="og:url" content="https://orgami.dev/">
 <link rel="canonical" href="https://orgami.dev/">
 <link rel="icon" href="/favicon.ico" sizes="48x48">
@@ -22,6 +22,114 @@
 <meta property="og:image:alt" content="orgami: a map of your GitHub org you can check. orgami query create-hono, each edge with the file it came from.">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:image" content="https://orgami.dev/og.png">
+<meta name="twitter:title" content="orgami — a map of your GitHub organization for coding agents">
+<meta name="twitter:description" content="A map of repositories and the service dependencies across them, each edge with the file:line it came from. Context for Claude Code and coding agents at session start, and an MCP server. MIT, nothing hosted.">
+<script type="application/ld+json">
+{
+ "@context": "https://schema.org",
+ "@graph": [
+  {
+   "@type": "SoftwareApplication",
+   "@id": "https://orgami.dev/#app",
+   "name": "orgami",
+   "description": "Open-source CLI that maps every repo in your GitHub organization: dependencies, deploys, notes. Context for Claude Code and coding agents, and an MCP server.",
+   "applicationCategory": "DeveloperApplication",
+   "operatingSystem": "Linux, macOS, Windows (WSL)",
+   "softwareVersion": "1.3.1",
+   "license": "https://opensource.org/licenses/MIT",
+   "url": "https://orgami.dev/",
+   "codeRepository": "https://github.com/Oldault/orgami",
+   "sameAs": [
+    "https://github.com/Oldault/orgami"
+   ],
+   "image": "https://orgami.dev/og.png",
+   "publisher": {
+    "@id": "https://orgami.dev/#org"
+   },
+   "offers": {
+    "@type": "Offer",
+    "price": "0",
+    "priceCurrency": "USD"
+   }
+  },
+  {
+   "@type": "Organization",
+   "@id": "https://orgami.dev/#org",
+   "name": "orgami",
+   "url": "https://orgami.dev/",
+   "logo": "https://orgami.dev/brand/logo-440.png",
+   "sameAs": [
+    "https://github.com/Oldault/orgami"
+   ]
+  },
+  {
+   "@type": "WebSite",
+   "@id": "https://orgami.dev/#site",
+   "name": "orgami",
+   "url": "https://orgami.dev/",
+   "publisher": {
+    "@id": "https://orgami.dev/#org"
+   }
+  }
+ ]
+}
+</script>
+<script type="application/ld+json">
+{
+ "@context": "https://schema.org",
+ "@type": "FAQPage",
+ "mainEntity": [
+  {
+   "@type": "Question",
+   "name": "What is orgami?",
+   "acceptedAnswer": {
+    "@type": "Answer",
+    "text": "An open-source CLI that maps every repository in your GitHub organization: what each one is, how to run it, what it depends on, where it deploys. The map is a folder of files you can diff and commit, read by people for developer onboarding and by coding agents at session start."
+   }
+  },
+  {
+   "@type": "Question",
+   "name": "Does it send my code anywhere?",
+   "acceptedAnswer": {
+    "@type": "Answer",
+    "text": "No. The scan runs on your machine with your own gh token, and nothing is hosted. The optional Claude calls get computed figures, pull request titles and descriptions, and a redacted session digest for notes, never a clone."
+   }
+  },
+  {
+   "@type": "Question",
+   "name": "How is it different from Backstage?",
+   "acceptedAnswer": {
+    "@type": "Answer",
+    "text": "Backstage is a portal you host, with a catalog the team writes and keeps current by hand. orgami runs from one machine, derives the map from what is already committed, and cites the file:line behind every edge. The longer comparison."
+   }
+  },
+  {
+   "@type": "Question",
+   "name": "Which coding agents does it work with?",
+   "acceptedAnswer": {
+    "@type": "Answer",
+    "text": "Claude Code through its plugin, which hands over the map at session start, and Cursor through its sessionStart hook. Anything that speaks MCP, such as opencode, codex, windsurf, zed or vscode, gets the map as tools from orgami mcp, and anything that reads AGENTS.md can have it written into the repo."
+   }
+  },
+  {
+   "@type": "Question",
+   "name": "What does it need?",
+   "acceptedAnswer": {
+    "@type": "Answer",
+    "text": "bash 4.4 or newer, git, gh and jq, on Linux, macOS or WSL. fzf, gum, python3 and the claude CLI add the interactive views, the MCP server and the written recaps."
+   }
+  },
+  {
+   "@type": "Question",
+   "name": "Is it free?",
+   "acceptedAnswer": {
+    "@type": "Answer",
+    "text": "Yes. It is MIT licensed and nothing is hosted, so there is no account or plan. The only running cost is the few Claude calls that write the prose, and those are optional."
+   }
+  }
+ ]
+}
+</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,600;12..96,700&family=Instrument+Sans:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
@@ -342,7 +450,7 @@ button { font: inherit; color: inherit; }
 
 /* ---------- #check: evidence ---------- */
 #check { padding-block: 6rem; display: grid; grid-template-columns: 5fr 7fr; gap: var(--s-7); align-items: start; }
-#check > div, #join > div, #cost > div { min-width: 0; }
+#check > div, #join > div, #cost > div, #questions > div { min-width: 0; }
 h2 + p { margin-top: var(--s-5); }
 .legend { list-style: none; margin: var(--s-6) 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--s-4) var(--s-6); font-size: var(--fs-0); color: var(--ink-2); }
 .legend li { display: inline-flex; align-items: center; gap: var(--s-2); line-height: var(--lh-body); }
@@ -405,7 +513,7 @@ h2 + p { margin-top: var(--s-5); }
 #join .bar + p { font-size: var(--fs-1); color: var(--ink-2); margin-top: var(--s-4); }
 
 /* ---------- #cost ---------- */
-#cost { padding-block: 4rem; display: grid; grid-template-columns: 5fr 7fr; gap: var(--s-7); align-items: start; }
+#cost, #questions { padding-block: 4rem; display: grid; grid-template-columns: 5fr 7fr; gap: var(--s-7); align-items: start; }
 .faq details { border-top: 1px solid var(--crease); }
 .faq details:last-child { border-bottom: 1px solid var(--crease); }
 .faq summary { list-style: none; min-height: 44px; display: flex; justify-content: space-between; align-items: flex-start; gap: var(--s-4); cursor: pointer;
@@ -430,7 +538,7 @@ h2 + p { margin-top: var(--s-5); }
 /* ---------- mobile collapse ---------- */
 @media (max-width: 960px) {
   .ground::before { background: radial-gradient(circle at 50% 50%, transparent 52%, var(--grid-vignette) 100%), linear-gradient(var(--shade), var(--shade)), var(--scrim); }  /* one column: the copy spans the width, so the shade does too */
-  #top, #agents .wrap, #check, #monday, #running, #join, #cost, .close { grid-template-columns: minmax(0, 1fr); }
+  #top, #agents .wrap, #check, #monday, #running, #join, #cost, #questions, .close { grid-template-columns: minmax(0, 1fr); }
   .lede { font-size: var(--fs-3); }
   #who > div { grid-column: 1 / -1; }
   .close { padding: var(--s-6); }
@@ -459,7 +567,7 @@ h2 + p { margin-top: var(--s-5); }
   .foot { row-gap: .25rem; }
 }
 @media (max-width: 480px) {
-  .top nav a[href$="map.md"] { display: none; }
+  .top nav a[href="/docs"] { display: none; }
   .run pre { font-size: var(--fs-0); padding: var(--s-4); }
   .foot span[aria-hidden] { display: none; }
 }
@@ -485,7 +593,7 @@ h2 + p { margin-top: var(--s-5); }
     <span class="ver" translate="no">v1.3.1</span>
   </a>
   <nav aria-label="Primary">
-    <a href="https://github.com/Oldault/orgami/blob/main/docs/map.md">Docs</a>
+    <a href="/docs">Docs</a>
     <a href="https://github.com/Oldault/orgami">GitHub</a>
     <a href="#install">Install</a>
   </nav>
@@ -499,7 +607,7 @@ h2 + p { margin-top: var(--s-5); }
     <img class="mark mark--hero" src="brand/logo-440.png" width="440" height="440" alt="" aria-hidden="true">
     <p class="eyebrow"><span>Open-source CLI</span><span>bash · gh · jq</span><span>MIT</span></p>
     <h1>Ten repos, eight people, nobody writing the docs.</h1>
-    <p class="lede">orgami maps every repository in your GitHub organization: what each one is, how to run it, what it talks to, where it deploys. Then it hands all of that to your coding agent at session start.</p>
+    <p class="lede">orgami maps every repository in your GitHub organization: what each one is, how to run it, which repos and services it depends on, where it deploys. Then it hands all of that to Claude Code or any coding agent at session start.</p>
     <p class="sub cmd">One script on your machine. No daemon, no database, nothing hosted.</p>
 
     <div class="install" id="install-hero">
@@ -518,7 +626,7 @@ h2 + p { margin-top: var(--s-5); }
       <p class="shell-note" data-bash="macOS, Linux, WSL" data-pwsh="Windows, in PowerShell">macOS, Linux, WSL</p>
     </div>
 
-    <p class="after">Then <code>gh auth login</code> and <code>orgami init</code>. <a href="https://github.com/Oldault/orgami/blob/main/bootstrap.sh">Read the script</a> first, <a href="https://github.com/Oldault/orgami/blob/main/docs/install.md">install by hand</a>, or <a href="https://github.com/Oldault/orgami/blob/main/docs/install.md#pinning-a-release">pin a release</a>.</p>
+    <p class="after">Then <code>gh auth login</code> and <code>orgami init</code>. <a href="https://github.com/Oldault/orgami/blob/main/bootstrap.sh">Read the script</a> first, <a href="/install">install by hand</a>, or <a href="/install#pinning-a-release">pin a release</a>.</p>
   </div>
 
   <figure class="rec">
@@ -540,7 +648,7 @@ h2 + p { margin-top: var(--s-5); }
       <div><dt>A departure</dt><dd>takes the deploy steps, the workaround and the reason behind them out the door. The next outage runs longer, and nobody can say why.</dd></div>
       <div><dt>A coding agent</dt><dd>starts every session knowing nothing about the other repos. It guesses, and the guesses reach review.</dd></div>
     </dl>
-    <p class="who__sub">orgami writes that memory down from the code the team already commits, and a weekly timer keeps it current. It installs in under a minute and writes one folder, <code>map/</code>, that you can open, diff and commit.</p>
+    <p class="who__sub">orgami writes that memory down from the code the team already commits, so developer onboarding and the agent’s context start from the same map, and a weekly timer keeps it current. It installs in under a minute and writes one folder, <code>map/</code>, that you can open, diff and commit.</p>
   </div>
 </section>
 
@@ -548,7 +656,7 @@ h2 + p { margin-top: var(--s-5); }
 <section id="agents">
   <div class="wrap">
     <div>
-      <h2>Nothing to run. It’s already in the session.</h2>
+      <h2>Context for Claude Code, already in the session.</h2>
       <p>Open Claude Code or Cursor in a mapped checkout and the repo’s stack, commands, linked repos and notes arrive before your first prompt. Outside a mapped repo it prints nothing at all.</p>
       <dl class="versus" aria-label="The same session, without the map and with it">
         <div><dt>Without it</dt><dd>the agent in <code>honox</code> sees one checkout. Asked what breaks if an export changes, it can read honox and nothing else.</dd></div>
@@ -557,11 +665,11 @@ h2 + p { margin-top: var(--s-5); }
       <dl class="clients">
         <dt>Claude Code</dt><dd>the plugin’s session-start hook</dd>
         <dt>Cursor</dt><dd>its sessionStart hook</dd>
-        <dt>MCP clients</dt><dd><code>orgami mcp --config</code> for opencode, codex, windsurf, zed, vscode</dd>
+        <dt>MCP clients</dt><dd><code>orgami mcp</code> is an MCP server; <code>--config</code> prints the snippet for opencode, codex, windsurf, zed, vscode</dd>
         <dt>Anything else</dt><dd><code>orgami agents</code> writes <code>AGENTS.md</code></dd>
       </dl>
       <p>The plugin’s skill tells Claude to run <code>orgami context</code> first, cite the evidence line for anything it claims, say when the map is stale, and never run <code>orgami publish</code> on its own.</p>
-      <p><a href="https://github.com/Oldault/orgami/blob/main/docs/agents.md">Read docs/agents.md</a></p>
+      <p><a href="/agents">How each agent gets the map</a></p>
     </div>
     <div>
       <p class="cap cmd">what the session-start hook injects, verbatim</p>
@@ -595,8 +703,8 @@ h2 + p { margin-top: var(--s-5); }
 <!-- quotes: README 147–148, 30–33, 163–173; map.md 47–49; the card is map.md 134–145 (the --json object), re-indented one key per line as jq prints it -->
 <section id="check" class="wrap">
   <div>
-    <h2>Every edge carries the <code>file:line</code> it came from.</h2>
-    <p>Nothing in the graph is a model’s guess, and every claim can be opened and checked. Most edges are a line you can open; the few orgami matched up itself say so. A missing edge means “not found in committed configuration”, never “not connected”.</p>
+    <h2>Every dependency between repositories carries the <code>file:line</code> it came from.</h2>
+    <p>Nothing in the map of repositories is a model’s guess, and every claim can be opened and checked. Most edges are a line you can open; the few orgami matched up itself say so. A missing edge means “not found in committed configuration”, never “not connected”.</p>
     <ul class="legend">
       <li><svg width="28" height="8" aria-hidden="true"><line class="mountain" x1="0" y1="4" x2="28" y2="4"/></svg><span>extracted: a line you can open</span></li>
       <li><svg width="28" height="8" aria-hidden="true"><line class="valley" x1="0" y1="4" x2="28" y2="4"/></svg><span>inferred, printed as <code>~</code>: a match orgami made</span></li>
@@ -736,6 +844,21 @@ h2 + p { margin-top: var(--s-5); }
   </div>
 </section>
 
+<!-- quotes: FAQ 1: README 9–12, 46; FAQ 2: README 46, 433–436 (and the "What does it send to a model?" answer above); FAQ 3: README 30–35; FAQ 4: README 470–486; FAQ 5: README 94–104; FAQ 6: README 6, 46 -->
+<section id="questions" class="wrap">
+  <div>
+    <h2>Questions</h2>
+  </div>
+  <div class="faq">
+    <details><summary>What is orgami?</summary><div class="answer"><p>An open-source CLI that maps every repository in your GitHub organization: what each one is, how to run it, what it depends on, where it deploys. The map is a folder of files you can diff and commit, read by people for developer onboarding and by coding agents at session start.</p></div></details>
+    <details><summary>Does it send my code anywhere?</summary><div class="answer"><p>No. The scan runs on your machine with your own <code>gh</code> token, and nothing is hosted. The optional Claude calls get computed figures, pull request titles and descriptions, and a redacted session digest for notes, never a clone.</p></div></details>
+    <details><summary>How is it different from Backstage?</summary><div class="answer"><p>Backstage is a portal you host, with a catalog the team writes and keeps current by hand. orgami runs from one machine, derives the map from what is already committed, and cites the <code>file:line</code> behind every edge. <a href="/backstage-alternative">The longer comparison</a>.</p></div></details>
+    <details><summary>Which coding agents does it work with?</summary><div class="answer"><p>Claude Code through its plugin, which hands over the map at session start, and Cursor through its <code>sessionStart</code> hook. Anything that speaks MCP, such as opencode, codex, windsurf, zed or vscode, gets the map as tools from <code>orgami mcp</code>, and anything that reads <code>AGENTS.md</code> can have it written into the repo.</p></div></details>
+    <details><summary>What does it need?</summary><div class="answer"><p><code>bash</code> 4.4 or newer, <code>git</code>, <code>gh</code> and <code>jq</code>, on Linux, macOS or WSL. <code>fzf</code>, <code>gum</code>, <code>python3</code> and the <code>claude</code> CLI add the interactive views, the MCP server and the written recaps.</p></div></details>
+    <details><summary>Is it free?</summary><div class="answer"><p>Yes. It is MIT licensed and nothing is hosted, so there is no account or plan. The only running cost is the few Claude calls that write the prose, and those are optional.</p></div></details>
+  </div>
+</section>
+
 <!-- quotes: README 40, 444–445 -->
 <section id="install" class="wrap">
   <div class="sheet sheet--deep close">
@@ -763,10 +886,14 @@ h2 + p { margin-top: var(--s-5); }
   </div>
   <footer class="foot">
     <span>MIT licensed</span>
+    <span aria-hidden="true">·</span><a href="/docs">Docs</a>
+    <span aria-hidden="true">·</span><a href="/map">The map</a>
+    <span aria-hidden="true">·</span><a href="/agents">Agents</a>
+    <span aria-hidden="true">·</span><a href="/layout">Layout</a>
+    <span aria-hidden="true">·</span><a href="/backstage-alternative">Backstage alternative</a>
+    <span aria-hidden="true">·</span><a href="/give-claude-code-context-across-repos">Claude Code context across repos</a>
+    <span aria-hidden="true">·</span><a href="/map-dependencies-between-repos">Map dependencies between repos</a>
     <span aria-hidden="true">·</span><a href="https://github.com/Oldault/orgami/blob/main/CONTRIBUTING.md">Contributing</a>
-    <span aria-hidden="true">·</span><a href="https://github.com/Oldault/orgami/blob/main/docs/map.md">docs/map.md</a>
-    <span aria-hidden="true">·</span><a href="https://github.com/Oldault/orgami/blob/main/docs/agents.md">docs/agents.md</a>
-    <span aria-hidden="true">·</span><a href="https://github.com/Oldault/orgami/blob/main/docs/layout.md">docs/layout.md</a>
     <span aria-hidden="true">·</span><a href="https://github.com/Oldault/orgami">github.com/Oldault/orgami</a>
   </footer>
 </section>
@@ -1013,5 +1140,7 @@ document.querySelectorAll('[role=tablist]').forEach(function (list) {
   to.observe(clone);
 })();
 </script>
+<!-- Cloudflare Web Analytics: installed by hand because the zone's automatic injection never reached pages served from the Worker's assets. -->
+<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "2639f928d06e491984f916d70fa7e7cb"}'></script>
 </body>
 </html>

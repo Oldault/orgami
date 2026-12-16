@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The symbol layer — orgami</title>
+<meta name="description" content="orgami scan reads what a repository declares about itself and stops at the door: manifests, deploy configuration, the URLs it writes down. That is the…">
+<link rel="canonical" href="https://orgami.dev/depth">
+<link rel="icon" href="/favicon.ico" sizes="48x48">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="apple-touch-icon" href="/brand/apple-touch-icon.png">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="orgami">
+<meta property="og:title" content="The symbol layer — orgami">
+<meta property="og:description" content="orgami scan reads what a repository declares about itself and stops at the door: manifests, deploy configuration, the URLs it writes down. That is the…">
+<meta property="og:url" content="https://orgami.dev/depth">
+<meta property="og:image" content="https://orgami.dev/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="The symbol layer — orgami">
+<meta name="twitter:description" content="orgami scan reads what a repository declares about itself and stops at the door: manifests, deploy configuration, the URLs it writes down. That is the…">
+<meta name="twitter:image" content="https://orgami.dev/og.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=Instrument+Sans:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/site.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "TechArticle",
+      "headline": "The symbol layer",
+      "description": "orgami scan reads what a repository declares about itself and stops at the door: manifests, deploy configuration, the URLs it writes down. That is the…",
+      "url": "https://orgami.dev/depth",
+      "dateModified": "2026-11-06",
+      "author": {
+        "@type": "Organization",
+        "name": "orgami",
+        "url": "https://orgami.dev/"
+      },
+      "publisher": {
+        "@type": "Organization",
+        "name": "orgami",
+        "url": "https://orgami.dev/"
+      },
+      "image": "https://orgami.dev/og.png",
+      "mainEntityOfPage": "https://orgami.dev/depth"
+    },
+    {
+      "@type": "BreadcrumbList",
+      "itemListElement": [
+        {
+          "@type": "ListItem",
+          "position": 1,
+          "name": "orgami",
+          "item": "https://orgami.dev/"
+        },
+        {
+          "@type": "ListItem",
+          "position": 2,
+          "name": "Docs",
+          "item": "https://orgami.dev/docs"
+        },
+        {
+          "@type": "ListItem",
+          "position": 3,
+          "name": "The symbol layer",
+          "item": "https://orgami.dev/depth"
+        }
+      ]
+    }
+  ]
+}
+</script>
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header class="bar">
+  <a class="brand" href="/"><img src="/brand/logo-440.png" width="28" height="28" alt="">orgami</a>
+  <nav aria-label="Site">
+    <a href="/docs">Docs</a>
+    <a href="https://github.com/Oldault/orgami">GitHub</a>
+    <a href="/install">Install</a>
+  </nav>
+</header>
+<main id="content">
+<article class="doc">
+<h1 id="the-symbol-layer"><a class="anchor" href="#the-symbol-layer" aria-hidden="true" tabindex="-1">#</a>The symbol layer</h1>
+<p><code>orgami scan</code> reads what a repository <em>declares about itself</em> and stops at the
+door: manifests, deploy configuration, the URLs it writes down. That is the
+right altitude for an organization map — it costs nothing but <code>grep</code>, it runs
+over forty repositories in a couple of minutes, and two people scanning the same
+org get the same map.</p>
+<p>It is also blind to the inside of the code. It cannot tell you which repo
+defines <code>chargeCustomer</code>, and the only way it can find an import is to grep for
+a name — which matches a comment, a changelog and a variable just as happily as
+an import statement.</p>
+<p><code>orgami depth</code> parses instead.</p>
+<pre><code class="language-bash">orgami depth                      # every checkout the scan already made
+orgami depth --only billing-api   # one repo
+orgami depth --symbol chargeCustomer
+orgami depth --stats              # what has been parsed, per repo
+</code></pre>
+<p>Every file goes through a tree-sitter grammar, so a definition is a definition
+node and an import is an import node, and the line number is the one the parser
+reported rather than the one <code>grep</code> happened to land on. That is <em>better</em>
+evidence than the scan can produce, not worse — which is why what it contributes
+to the graph is marked <code>extracted</code>.</p>
+<h2 id="what-it-needs-and-why-it-is-separate"><a class="anchor" href="#what-it-needs-and-why-it-is-separate" aria-hidden="true" tabindex="-1">#</a>What it needs, and why it is separate</h2>
+<p>The rest of orgami is bash, <code>gh</code>, <code>jq</code>, <code>fzf</code>, <code>gum</code>. This needs Python and a
+set of compiled grammars, so it installs them into a virtualenv of its own:</p>
+<pre><code>~/.orgami/.venv/depth
+</code></pre>
+<p>Nothing else in orgami looks at that directory, and every other command works
+exactly as well without it. First run installs it and says so; <code>orgami depth --setup</code> redoes it; <code>rm -rf ~/.orgami/.venv/depth</code> undoes it. If you already have
+<code>tree-sitter</code> and <code>tree-sitter-language-pack</code> in an interpreter you like, point
+at it instead and orgami will not install anything:</p>
+<pre><code class="language-bash">orgami depth --python /usr/bin/python3
+</code></pre>
+<p>It reads the checkouts <code>orgami scan</code> already made, so it clones nothing and
+needs no token. A 39-repo organization — 6,600 files — parses in about two
+seconds.</p>
+<h2 id="what-comes-out"><a class="anchor" href="#what-comes-out" aria-hidden="true" tabindex="-1">#</a>What comes out</h2>
+<p><code>map/depth.json</code>, one entry per repo:</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>What it is</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>parsed</code>, <code>files</code>, <code>languages</code></td>
+<td>how much of the repo the grammars could read</td>
+</tr>
+<tr>
+<td><code>symbol_count</code>, <code>exported_count</code></td>
+<td>every definition found, and how many are surface</td>
+</tr>
+<tr>
+<td><code>symbols</code></td>
+<td>the exported ones, each with <code>file</code> and the parser&#39;s <code>line</code></td>
+</tr>
+<tr>
+<td><code>imports</code></td>
+<td>one row per module, with the first place it is imported and how often</td>
+</tr>
+<tr>
+<td><code>external_modules</code>, <code>internal_imports</code></td>
+<td>packages versus paths next door</td>
+</tr>
+</tbody></table>
+<p>What is <em>kept</em> is the repo&#39;s surface. A private helper and a <code>require(&quot;../db&quot;)</code>
+are real, they are counted, and neither is listed: nothing outside the repo could
+ever depend on them, and forty repos&#39; worth of them is several megabytes of file
+nobody opens. Where a listing is cut, the count beside it is still exact and the
+entry says <code>symbols_truncated</code>.</p>
+<p>Languages with a grammar: Python, JavaScript, TypeScript, TSX, Go, Ruby, Rust,
+Java, PHP, C#, Kotlin, Swift, Bash, C, C++. Anything else is counted under
+<code>unparsed_extensions</code>, so &quot;we do not parse your Elixir&quot; is visible rather than
+silently absent.</p>
+<h2 id="which-repo-defines-this"><a class="anchor" href="#which-repo-defines-this" aria-hidden="true" tabindex="-1">#</a>Which repo defines this</h2>
+<p>The question the scan could never answer, and the first one anybody asks of an
+unfamiliar organization:</p>
+<pre><code class="language-bash">$ orgami depth --symbol createInvoice
+  billing-api      createInvoice   [function]  services/invoiceService.js:446
+  web              createInvoice   [function]  src/data/services/invoices.ts:24
+  ios              createInvoice   [function]  Coordinators/InvoiceCoordinator.swift:139
+  payments-api     findOrCreateInvoice [function]  db/methods/Invoice/findOrCreate.js:9
+</code></pre>
+<p>Three repositories with their own <code>createInvoice</code> is the sort of thing nobody
+knows until they go looking. Only exported definitions are indexed — an internal
+helper is not something another repo could have called anyway.</p>
+<h2 id="what-it-adds-to-the-map"><a class="anchor" href="#what-it-adds-to-the-map" aria-hidden="true" tabindex="-1">#</a>What it adds to the map</h2>
+<p><code>imports</code> edges, and only where an import statement resolves to a sibling
+repository. The statement itself is always extracted — it sat at that line and
+the parser says so — but whether the module it names <em>is</em> that repository is a
+second question, and the honest answer differs:</p>
+<ul>
+<li><p><strong><code>github.com/org/repo</code>, <code>@org/repo</code>, <code>ghcr.io/org/repo</code></strong> — the specifier
+carries the organization, so it resolves to exactly one repository and nothing
+else. <strong>Extracted.</strong></p>
+</li>
+<li><p><strong>A bare name that happens to equal a repository name</strong> — resolved by
+resemblance. Real organizations have a <code>services/tracking/trackhome.js</code>
+importing <code>trackhome</code> and meaning the file next door. <strong>Inferred</strong>, and the
+evidence says exactly what was matched:</p>
+<pre><code>repo:scraphome → repo:trackhome  [inferred]
+  front-job/src/integrations/trackhome.ts:1 — imports &quot;trackhome&quot;,
+  which is also a repo name
+</code></pre>
+</li>
+</ul>
+<p>A relative path is never a cross-repo edge, and no repository is ever pointed at
+itself. See <a href="/map#extracted-and-inferred">the confidence tag</a> for what the two
+labels mean everywhere else in the map.</p>
+<p><code>orgami publish</code> deliberately leaves it behind. It is the symbol index for the
+whole organization — ninety thousand lines against <code>graph.json</code>&#39;s two thousand —
+and a docs repo whose weekly diff people actually read is the wrong home for a
+file that size. <code>orgami depth --symbol</code> and the MCP tool read it locally, which
+is where the question gets asked anyway.</p>
+<h2 id="where-it-shows-up"><a class="anchor" href="#where-it-shows-up" aria-hidden="true" tabindex="-1">#</a>Where it shows up</h2>
+<ul>
+<li><strong><code>orgami context &lt;repo&gt;</code></strong> and the repo page get a <strong>Public surface</strong>
+section: how many definitions are exported, the first of them with their
+<code>file:line</code>, and the packages the repo imports most.</li>
+<li><strong><code>map/graph.html</code></strong> shows the parsed counts in the panel for a repo, and
+draws <code>imports</code> edges dashed when they are inferred.</li>
+<li><strong><code>orgami query</code></strong> and <code>orgami view</code> show <code>imports</code> alongside the other
+repo-to-repo edges, with <code>~</code> in front of the inferred ones.</li>
+</ul>
+<p><code>orgami weekly</code> does <strong>not</strong> run it. The weekly sequence has to work on any
+machine with <code>gh</code> and <code>jq</code>; this one needs grammars installed, so it stays
+something you ask for. Add it to your own timer if you want it fresh:</p>
+<pre><code class="language-bash">orgami scan &amp;&amp; orgami depth &amp;&amp; orgami doc
+</code></pre>
+<p class="src">Source: <a href="https://github.com/Oldault/orgami/blob/main/docs/depth.md">docs/depth.md</a> · updated 2026-11-06</p>
+</article>
+</main>
+<footer class="foot">
+  <nav aria-label="Documentation">
+    <p><a href="/">orgami</a> · <a href="/docs">Documentation</a></p>
+    <ul>
+      <li><a href="/notes">Five people, one memory</a></li>
+      <li><a href="/give-claude-code-context-across-repos">How to give Claude Code context across all your repositories</a></li>
+      <li><a href="/map-dependencies-between-repos">How to map dependencies between repositories in a GitHub organization</a></li>
+      <li><a href="/install">Installing orgami by hand</a></li>
+      <li><a href="/layout">Layout</a></li>
+      <li><a href="/backstage-alternative">orgami vs Backstage</a></li>
+      <li><a href="/agents">Other agents</a></li>
+      <li><a href="/map">The map</a></li>
+      <li><a href="/depth">The symbol layer</a></li>
+      <li><a href="/web">The whole map as one page</a></li>
+      <li><a href="/playbooks">The work that keeps coming round</a></li>
+      <li><a href="/testing">Trying orgami</a></li>
+      <li><a href="/live">What is actually running</a></li>
+      <li><a href="/dns">What the org has an account with</a></li>
+      <li><a href="/advise">What you are paying for twice</a></li>
+    </ul>
+  </nav>
+</footer>
+<!-- Cloudflare Web Analytics: installed by hand because the zone's automatic injection never reached pages served from the Worker's assets. -->
+<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "2639f928d06e491984f916d70fa7e7cb"}'></script>
+</body>
+</html>

@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How to map dependencies between repositories in a GitHub organization — orgami</title>
+<meta name="description" content="orgami scans every repo in a GitHub organization and maps which ones reference, call and deploy alongside each other, each edge citing the file and line.">
+<link rel="canonical" href="https://orgami.dev/map-dependencies-between-repos">
+<link rel="icon" href="/favicon.ico" sizes="48x48">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="apple-touch-icon" href="/brand/apple-touch-icon.png">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="orgami">
+<meta property="og:title" content="How to map dependencies between repositories in a GitHub organization — orgami">
+<meta property="og:description" content="orgami scans every repo in a GitHub organization and maps which ones reference, call and deploy alongside each other, each edge citing the file and line.">
+<meta property="og:url" content="https://orgami.dev/map-dependencies-between-repos">
+<meta property="og:image" content="https://orgami.dev/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="How to map dependencies between repositories in a GitHub organization — orgami">
+<meta name="twitter:description" content="orgami scans every repo in a GitHub organization and maps which ones reference, call and deploy alongside each other, each edge citing the file and line.">
+<meta name="twitter:image" content="https://orgami.dev/og.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=Instrument+Sans:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/site.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "TechArticle",
+      "headline": "How to map dependencies between repositories in a GitHub organization",
+      "description": "orgami scans every repo in a GitHub organization and maps which ones reference, call and deploy alongside each other, each edge citing the file and line.",
+      "url": "https://orgami.dev/map-dependencies-between-repos",
+      "dateModified": "2026-12-16",
+      "author": {
+        "@type": "Organization",
+        "name": "orgami",
+        "url": "https://orgami.dev/"
+      },
+      "publisher": {
+        "@type": "Organization",
+        "name": "orgami",
+        "url": "https://orgami.dev/"
+      },
+      "image": "https://orgami.dev/og.png",
+      "mainEntityOfPage": "https://orgami.dev/map-dependencies-between-repos"
+    },
+    {
+      "@type": "BreadcrumbList",
+      "itemListElement": [
+        {
+          "@type": "ListItem",
+          "position": 1,
+          "name": "orgami",
+          "item": "https://orgami.dev/"
+        },
+        {
+          "@type": "ListItem",
+          "position": 2,
+          "name": "Docs",
+          "item": "https://orgami.dev/docs"
+        },
+        {
+          "@type": "ListItem",
+          "position": 3,
+          "name": "How to map dependencies between repositories in a GitHub organization",
+          "item": "https://orgami.dev/map-dependencies-between-repos"
+        }
+      ]
+    }
+  ]
+}
+</script>
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header class="bar">
+  <a class="brand" href="/"><img src="/brand/logo-440.png" width="28" height="28" alt="">orgami</a>
+  <nav aria-label="Site">
+    <a href="/docs">Docs</a>
+    <a href="https://github.com/Oldault/orgami">GitHub</a>
+    <a href="/install">Install</a>
+  </nav>
+</header>
+<main id="content">
+<article class="doc">
+<h1 id="how-to-map-dependencies-between-repositories-in-a-github-organization"><a class="anchor" href="#how-to-map-dependencies-between-repositories-in-a-github-organization" aria-hidden="true" tabindex="-1">#</a>How to map dependencies between repositories in a GitHub organization</h1>
+<p>orgami scans every repo in a GitHub organization and maps which ones reference, call and deploy alongside each other, each edge citing the file and line.</p>
+<h2 id="why-is-it-hard-to-see-which-repos-depend-on-each-other"><a class="anchor" href="#why-is-it-hard-to-see-which-repos-depend-on-each-other" aria-hidden="true" tabindex="-1">#</a>Why is it hard to see which repos depend on each other?</h2>
+<p>In a GitHub organization each repository is its own island. The frontend reads
+an API URL from an environment variable. A worker publishes an image that a
+deploy file in another repo pulls. Two services read the same <code>STRIPE_WEBHOOK_SECRET</code>.
+None of that is in one place, and none of it is in GitHub&#39;s repository list.</p>
+<p>On a small team the picture lives in one or two heads. A new hire, or a coding
+agent opened in one checkout, has to rebuild it by reading.</p>
+<h2 id="what-are-the-usual-ways-to-map-microservice-dependencies-across-repos"><a class="anchor" href="#what-are-the-usual-ways-to-map-microservice-dependencies-across-repos" aria-hidden="true" tabindex="-1">#</a>What are the usual ways to map microservice dependencies across repos?</h2>
+<p><strong>Draw a diagram by hand.</strong> Quick to start, and correct on the day it is drawn.
+Nothing updates it when a service moves, and nothing tells the reader which
+arrows are still true.</p>
+<p><strong>Run a service catalog.</strong> Tools like Backstage build a catalog from descriptor
+files that each repo maintains. That works when someone owns the descriptors.
+On a team with nobody in that role, they drift the same way the diagram does.
+See <a href="/backstage-alternative">backstage-alternative.md</a>.</p>
+<p><strong>Use GitHub&#39;s dependency graph.</strong> It reads package manifests and lockfiles. It
+shows which packages a repo uses, and is good at that. It does not cover a
+service calling another service over HTTP, a shared environment variable, or
+where something deploys.</p>
+<p><strong>Use tracing or observability.</strong> Distributed tracing shows which services
+actually talk at runtime, which no static reading can. It needs instrumentation
+in every service, and it only shows traffic that happened while it was
+watching. It does not say how to run a repo or where it is configured to
+deploy.</p>
+<p>Each approach covers part of the question. The gap is a map built from the code
+itself, current, where every arrow can be checked.</p>
+<h2 id="how-does-orgami-map-dependencies-between-repos"><a class="anchor" href="#how-does-orgami-map-dependencies-between-repos" aria-hidden="true" tabindex="-1">#</a>How does orgami map dependencies between repos?</h2>
+<p><code>orgami scan</code> shallow-clones every non-archived, non-fork repo in the
+organization and pattern-matches what is committed. The result is
+<code>map/graph.json</code>, a flat list of nodes and edges. Every edge carries the
+<code>file:line</code> it came from.</p>
+<pre><code class="language-bash">orgami scan              # clone every repo in parallel, rebuild the map
+orgami scan --jobs 4     # eight at a time by default
+</code></pre>
+<p>What it looks for, in short (the full table is in <a href="/map">map.md</a>):</p>
+<ul>
+<li><strong>Repo-to-repo links.</strong> <code>github.com/org/other</code>, <code>ghcr.io/org/other</code>,
+<code>@org/other</code>, and dependency manifests that name a sibling repo.</li>
+<li><strong>Deployment.</strong> GitHub Actions workflows, <code>Dockerfile</code>, Kamal, <code>fly.toml</code>,
+<code>vercel.json</code>, <code>wrangler.toml</code>, Terraform, Kubernetes manifests, Helm charts
+and more.</li>
+<li><strong>Hosts and endpoints.</strong> Kamal servers, Fly app names, Cloudflare routes,
+Kubernetes host lines, <code>.env.example</code>.</li>
+<li><strong>Backing services.</strong> Compose images, and <code>*_URL</code> or <code>*_HOST</code> names in every
+<code>.env.example</code>.</li>
+<li><strong>What a repo serves.</strong> Express, Nest, Fastify, Next.js, Flask, FastAPI and
+Rails routes, and Parse cloud functions.</li>
+<li><strong>What a repo calls.</strong> Literal URLs in source, matched against the hosts other
+repos declare as their own.</li>
+<li><strong>Shared contracts.</strong> Distinctive environment variables read by more than one
+repo.</li>
+</ul>
+<p>A monorepo is read package by package.</p>
+<h2 id="which-edges-are-facts-and-which-are-inferred"><a class="anchor" href="#which-edges-are-facts-and-which-are-inferred" aria-hidden="true" tabindex="-1">#</a>Which edges are facts and which are inferred?</h2>
+<p>Most edges are <em>extracted</em>: a literal string in a committed file, with the
+<code>file:line</code> you can open. <code>uses</code>, <code>deploys-to</code>, <code>depends-on</code>, <code>reaches</code> and
+<code>references</code> are all extracted.</p>
+<p>A few are <em>inferred</em>, resolved by matching one repo&#39;s reading against another&#39;s:</p>
+<ul>
+<li><code>calls</code>: a repo&#39;s literal URL matched a host exactly one other repo claims.</li>
+<li><code>shares-config</code>: two repos read the same distinctive environment variable. A
+generic name such as <code>DATABASE_URL</code> makes no edge.</li>
+<li><code>changes-with</code>: two repos keep landing pull requests in the same week, by
+more than one author. This is correlation, not dependency.</li>
+</ul>
+<p>Every edge says which it is in a <code>confidence</code> field. In <code>ARCHITECTURE.md</code> an
+inferred edge is a dotted arrow; in the terminal it is prefixed <code>~</code>; in
+<code>graph.html</code> it is a dashed line you can switch off.</p>
+<h2 id="what-can-orgami-not-see"><a class="anchor" href="#what-can-orgami-not-see" aria-hidden="true" tabindex="-1">#</a>What can orgami not see?</h2>
+<p>What the scan cannot see, it does not invent. Services wired together by
+runtime environment variables, a service mesh or a shared gateway leave no
+trace in a repository. So a missing edge means &quot;not found in committed
+configuration&quot;, never &quot;not connected&quot;.</p>
+<p>The scan is configuration, not traffic. <code>orgami live</code> asks Vercel, Fly and AWS
+what is actually running, as a separate reading with its own age. See
+<a href="/live">live.md</a>.</p>
+<h2 id="how-do-i-query-the-map"><a class="anchor" href="#how-do-i-query-the-map" aria-hidden="true" tabindex="-1">#</a>How do I query the map?</h2>
+<pre><code class="language-bash">orgami query billing-api          # one node and both directions of its edges
+orgami query billing-api --json   # the same, as one object
+orgami view                       # the map, repos, notes and recaps in the terminal
+orgami html                       # map/graph.html, force-directed, one offline file
+orgami doc                        # render map/ARCHITECTURE.md with mermaid diagrams
+</code></pre>
+<p>The JSON keeps the evidence and confidence on every edge:</p>
+<pre><code class="language-bash">orgami query thruster --json | jq &#39;.edges.out[] | select(.kind == &quot;deploys-to&quot;)&#39;
+</code></pre>
+<pre><code class="language-json">{ &quot;to&quot;: &quot;host:api.example.com&quot;, &quot;kind&quot;: &quot;deploys-to&quot;,
+  &quot;evidence&quot;: &quot;config/deploy.yml:12&quot;, &quot;confidence&quot;: &quot;extracted&quot; }
+</code></pre>
+<p>For code-level links, <code>orgami depth</code> parses every file with tree-sitter and adds
+<code>imports</code> edges where an import really names a sibling repo. It is optional and
+needs Python. See <a href="/depth">depth.md</a>.</p>
+<h2 id="how-do-i-start"><a class="anchor" href="#how-do-i-start" aria-hidden="true" tabindex="-1">#</a>How do I start?</h2>
+<pre><code class="language-bash">curl -fsSL https://raw.githubusercontent.com/Oldault/orgami/main/bootstrap.sh | bash
+gh auth login
+orgami init demo --org honojs --no-docs &amp;&amp; orgami scan &amp;&amp; orgami query hono
+</code></pre>
+<p>That maps a public organization in about two minutes. Run <code>orgami init</code> with no
+arguments to map your own. See <a href="/install">install.md</a>.</p>
+<h2 id="faq"><a class="anchor" href="#faq" aria-hidden="true" tabindex="-1">#</a>FAQ</h2>
+<h3 id="does-orgami-read-the-source-code-or-only-config-files"><a class="anchor" href="#does-orgami-read-the-source-code-or-only-config-files" aria-hidden="true" tabindex="-1">#</a>Does orgami read the source code or only config files?</h3>
+<p>Both, with patterns rather than a parser. It reads deployment and config files,
+<code>.env.example</code>, dependency manifests, route definitions and literal URLs in
+source. <code>orgami depth</code> adds a real parse for symbols and imports.</p>
+<h3 id="is-changes-with-a-dependency"><a class="anchor" href="#is-changes-with-a-dependency" aria-hidden="true" tabindex="-1">#</a>Is <code>changes-with</code> a dependency?</h3>
+<p>No. It means two repos keep landing pull requests in the same week, by more than
+one author. It is labelled as correlation and marked inferred, but it shows a
+blast radius a static scan cannot.</p>
+<h3 id="how-do-i-keep-the-map-current"><a class="anchor" href="#how-do-i-keep-the-map-current" aria-hidden="true" tabindex="-1">#</a>How do I keep the map current?</h3>
+<p><code>orgami weekly</code> runs pull, report, scan, doc and publish in sequence, and
+<code>orgami schedule</code> puts it on a systemd user timer, a launchd agent or a cron
+line.</p>
+<p class="src">Source: <a href="https://github.com/Oldault/orgami/blob/main/docs/map-dependencies-between-repos.md">docs/map-dependencies-between-repos.md</a> · updated 2026-12-16</p>
+</article>
+</main>
+<footer class="foot">
+  <nav aria-label="Documentation">
+    <p><a href="/">orgami</a> · <a href="/docs">Documentation</a></p>
+    <ul>
+      <li><a href="/notes">Five people, one memory</a></li>
+      <li><a href="/give-claude-code-context-across-repos">How to give Claude Code context across all your repositories</a></li>
+      <li><a href="/map-dependencies-between-repos">How to map dependencies between repositories in a GitHub organization</a></li>
+      <li><a href="/install">Installing orgami by hand</a></li>
+      <li><a href="/layout">Layout</a></li>
+      <li><a href="/backstage-alternative">orgami vs Backstage</a></li>
+      <li><a href="/agents">Other agents</a></li>
+      <li><a href="/map">The map</a></li>
+      <li><a href="/depth">The symbol layer</a></li>
+      <li><a href="/web">The whole map as one page</a></li>
+      <li><a href="/playbooks">The work that keeps coming round</a></li>
+      <li><a href="/testing">Trying orgami</a></li>
+      <li><a href="/live">What is actually running</a></li>
+      <li><a href="/dns">What the org has an account with</a></li>
+      <li><a href="/advise">What you are paying for twice</a></li>
+    </ul>
+  </nav>
+</footer>
+<!-- Cloudflare Web Analytics: installed by hand because the zone's automatic injection never reached pages served from the Worker's assets. -->
+<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "2639f928d06e491984f916d70fa7e7cb"}'></script>
+</body>
+</html>
