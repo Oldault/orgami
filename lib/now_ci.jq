@@ -1,6 +1,6 @@
 # One trunk's CI, from one response of lib/now_ci.graphql, as the trunk object
 # of now.json:
-#   {repo, branch, state, deploy, head, first_red, last_green,
+#   {repo, branch, state (green | red | running | unknown | no-ci), deploy, head, first_red, last_green,
 #    unchecked_between, failing, flips, read}
 #
 # Run as: jq --arg repo R --arg branch B --argjson trunk_checks '[…]'
@@ -86,7 +86,12 @@ def _ci_chain:
          | if .state == "pending" then .state = (if $i == 0 then "running" else "unchecked" end) else . end)) as $chain
 | [$chain[] | select(.state == "red" or .state == "green")] as $settled
 | ($chain[0] // null) as $head
+# No commit read, merged branches' included, carries a single check run or
+# commit status: the repo reports no CI to GitHub at all. That is not "unknown",
+# which is CI that ran and settled nothing; nothing here can be read either way.
+| (any($nodes[]; ((.statusCheckRollup.contexts.nodes // []) | map(select(. != null)) | length) > 0)) as $has_ci
 | (if $head == null then "unknown"
+   elif ($has_ci | not) then "no-ci"
    elif $head.state == "running" then "running"
    elif ($settled | length) > 0 then $settled[0].state
    else "unknown" end) as $state

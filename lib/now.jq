@@ -460,6 +460,7 @@ def _now_trunk_text($multi):
              + $failing
              + (if .first_red.url != null then " · \(.first_red.url)" else "" end)
         end)
+     elif .state == "no-ci" then "no CI reported on GitHub: none of the \(.read // 0) commits read carries a check or a status, so trunk health cannot be read"
      else "unknown at \($h): no settled check in the \(.read // 0) commits read" end)
   + ((.flips // 0) as $n | if $n >= 2 then " · changed state \($n) times in the last \(.read // 0) commits read" else "" end);
 
