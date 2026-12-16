@@ -115,6 +115,26 @@ autonote_write() {
   echo "$file"
 }
 
+# autonote_off_in <dir> — the Claude Code settings file that sets
+# ORGAMI_AUTONOTE=0 for sessions started in <dir>, on stdout. The local file
+# wins over the shared one, as it does in Claude Code; the checkout's root is
+# asked when <dir> itself says nothing.
+autonote_off_in() {
+  local top d f v
+  top=$(git -C "$1" rev-parse --show-toplevel 2>/dev/null || true)
+  for d in "$1" ${top:+"$top"}; do
+    for f in "$d/.claude/settings.local.json" "$d/.claude/settings.json"; do
+      [[ -f $f ]] || continue
+      v=$(jq -r '.env.ORGAMI_AUTONOTE // empty | tostring' "$f" 2>/dev/null) || continue
+      [[ -n $v ]] || continue
+      [[ $v == 0 ]] || return 1
+      echo "$f"
+      return 0
+    done
+  done
+  return 1
+}
+
 # orgami note-auto <transcript> [<cwd>] — runs detached from the hook.
 cmd_note_auto() {
   local transcript=${1:-} where=${2:-$PWD}
@@ -145,6 +165,15 @@ cmd_note_auto() {
     done < <(jq -r '(.workspaces // [])[]' "$DIR/config.json" 2>/dev/null)
   fi
   [[ $ok == 1 ]] || return 0
+
+  # A checkout that turned autonote off in its Claude Code settings has the
+  # switch only in its own sessions' environment. A sweep started from any
+  # other session does not carry it, and would read those sessions anyway.
+  local off
+  if off=$(autonote_off_in "$where"); then
+    autonote_log "$transcript" "skipped: ORGAMI_AUTONOTE=0 in $off"
+    return 0
+  fi
 
   autonote_worth_reading "$transcript" || return 0
   # 3, not 0: the sweep has to tell "there was nothing in it" from "not today",

@@ -4,7 +4,9 @@
 # on as they are in the field:
 #   - a sweep survives a long transcript: reading its first cwd through
 #     `| head -1` killed the sweep with SIGPIPE before anything was marked, and
-#     every later sweep died on the same transcript.
+#     every later sweep died on the same transcript;
+#   - a checkout whose .claude/settings.json sets ORGAMI_AUTONOTE=0 is not read
+#     by a sweep started elsewhere, and the skip is logged with the file.
 #
 # A stub `claude` answers; transcripts live under a scratch CLAUDE_CONFIG_DIR.
 # No organization, no token, no network.
@@ -66,4 +68,20 @@ sweep || fail "the sweep exited $? on a long transcript"
 grep -q ' long-session nothing durable$' "$log" ||
   fail "the long session should have been read, log: $(cat "$log" 2>/dev/null)"
 
-echo "autonote_reliable: a long transcript is read, not the end of the sweep"
+
+# --- a checkout that turned autonote off stays off -------------------------------
+
+mkdir -p "$tmp/work/.claude"
+echo '{"env":{"ORGAMI_AUTONOTE":"0"}}' >"$tmp/work/.claude/settings.json"
+transcript "$proj/off-session.jsonl" 60
+answer $'REPO: api\nTAG: gotcha\nNOTE: should never be drafted.'
+sweep || fail "the sweep exited $?"
+[[ -z $(find "$home/notes" -name '*.md') ]] || fail "a session in an opted-out checkout was drafted"
+grep -q " off-session skipped: ORGAMI_AUTONOTE=0 in $tmp/work/.claude/settings.json$" "$log" ||
+  fail "the opt-out should be logged with its file, log: $(cat "$log")"
+# The local file wins, as in Claude Code.
+echo '{"env":{"ORGAMI_AUTONOTE":"1"}}' >"$tmp/work/.claude/settings.local.json"
+(source "$ROOT/lib/autonote.sh"; ! autonote_off_in "$tmp/work") || fail "settings.local.json should win over settings.json"
+rm -rf "$tmp/work/.claude"
+
+echo "autonote_reliable: a long transcript is read, not the end of the sweep; an opted-out checkout stays unread"
