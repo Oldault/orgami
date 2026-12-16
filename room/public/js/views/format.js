@@ -14,8 +14,11 @@ export const KINDS = ["now", "map", "notes", "report"];
 
 /* Work in flight moves by the hour; the map, the notes and the report by the
    day. Past this a board says it is stale, in words. */
-export const STALE_MS = { now: 3600e3, map: 86400e3, notes: 86400e3, report: 86400e3 };
-const STALE_WORDS = { now: "more than an hour old, so it may not be what is in flight now", map: "more than a day old", notes: "more than a day old", report: "more than a day old" };
+// The map and the report are made weekly (the timer runs on Fridays) and the
+// notes board is as old as its newest note, so a day would mark them stale most
+// of the week; eight days is the weekly cadence plus a machine that was off.
+export const STALE_MS = { now: 3600e3, map: 8 * 86400e3, notes: 8 * 86400e3, report: 8 * 86400e3 };
+const STALE_WORDS = { now: "more than an hour old, so it may not be what is in flight now", map: "more than a week old", notes: "more than a week old", report: "more than a week old" };
 
 /* A board the room does not hold is null and its tab is not drawn. With no
    board at all there is no tab bar: the floor is the page, as before. */

@@ -27,14 +27,15 @@ test("the age line says when, how long ago and from whom", () => {
   assert.equal(a.text, "As of 10:00, 8 min ago, from Oldault.");
 });
 
-test("in flight is stale after an hour, the others after a day", () => {
+test("in flight is stale after an hour, the weekly ones after eight days", () => {
   const hour = ageLine(B({}, 61 * 60e3), "now", T0, when);
   assert.equal(hour.stale, true);
   assert.match(hour.text, /^Stale: as of 10:00, 1 h ago, from mayao\. It is more than an hour old/);
   assert.equal(ageLine(B({}, 61 * 60e3), "map", T0, when).stale, false);
-  const day = ageLine(B({}, 25 * 3600e3), "notes", T0, when);
-  assert.equal(day.stale, true);
-  assert.match(day.text, /25 h ago.*more than a day old\.$/);
+  assert.equal(ageLine(B({}, 7 * 86400e3), "report", T0, when).stale, false, "last Friday's report is this week's");
+  const week = ageLine(B({}, 9 * 86400e3), "notes", T0, when);
+  assert.equal(week.stale, true);
+  assert.match(week.text, /9 days ago.*more than a week old\.$/);
   assert.equal(agoText(3 * 86400e3), "3 days ago");
   assert.equal(agoText(-5000), "under a minute ago", "a clock ahead of ours is not a negative age");
 });
