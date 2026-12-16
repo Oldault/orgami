@@ -121,6 +121,37 @@ for _ in $(seq 1 40); do [[ -s $tmp/ws.out ]] && break; sleep 0.1; done
 [[ $(head -n1 "$tmp/ws.out" | jq -r .type) == state ]] || die "the live feed did not open with a state snapshot: $(cat "$tmp/ws.out" "$tmp/ws.err")"
 ok "the live feed opens with a state snapshot"
 
+# ---- the board -----------------------------------------------------------
+
+seq0=$(body "$(call alice GET /api/state)" | jq .seq)
+r=$(call alice GET /api/board)
+[[ $(body "$r" | jq -c .boards) == '{"now":null,"map":null,"notes":null,"report":null}' ]] || die "an empty board: $(body "$r")"
+r=$(call alice GET /api/board/map)
+[[ $(code "$r") == 404 ]] || die "a board kind never published should be 404, got $(code "$r")"
+gen=$(date -u -d '-1 min' +%Y-%m-%dT%H:%M:%SZ)
+old=$(date -u -d '-1 hour' +%Y-%m-%dT%H:%M:%SZ)
+r=$(call alice POST /api/board "{\"kind\":\"map\",\"generated\":\"$gen\",\"data\":{\"repos\":[\"mileszone\"]}}")
+[[ $(code "$r") == 200 && $(body "$r" | jq -c .) == "{\"kind\":\"map\",\"generated\":\"$gen\",\"stored\":true}" ]] || die "board post: $(code "$r") $(body "$r")"
+r=$(call alice GET /api/board/map)
+[[ $(body "$r" | jq -r '"\(.generated) \(.by) \(.data.repos[0]) \(.at | test("Z$"))"') == "$gen alice mileszone true" ]] || die "board read back: $(body "$r")"
+[[ $(body "$(call bob GET /api/board)" | jq -r '.boards.map.by + " " + (.boards.now | tostring)') == "alice null" ]] || die "the whole board"
+ok "an agent publishes the map board and anyone reads it back, alone or with the rest"
+
+r=$(call alice POST /api/board "{\"kind\":\"map\",\"generated\":\"$old\",\"data\":{}}")
+[[ $(body "$r" | jq -c '[.stored, .kept]') == "[false,\"$gen\"]" ]] || die "an older board should be kept out: $(body "$r")"
+r=$(call alice POST /api/board "{\"kind\":\"map\",\"generated\":\"$gen\",\"data\":{}}")
+[[ $(code "$r") == 429 && $(body "$r" | jq '.retry_after >= 1') == true ]] || die "a second map within 10 s should be 429: $(code "$r") $(body "$r")"
+r=$(curl -s -w '\n%{http_code}' -X POST -H "X-Orgami-Login: alice" -H "X-Orgami-Kind: person" -H 'content-type: application/json' \
+  --data "{\"kind\":\"now\",\"generated\":\"$gen\",\"data\":{}}" "$base/api/board")
+[[ $(code "$r") == 403 && $(body "$r" | jq -r .error) == *"orgami room board"* ]] || die "a person posting the board should be 403: $(code "$r") $(body "$r")"
+r=$(call alice POST /api/board "{\"kind\":\"graph\",\"generated\":\"$gen\",\"data\":{}}")
+[[ $(code "$r") == 400 ]] || die "an unknown board kind should be 400, got $(code "$r")"
+jq -cn --arg g "$gen" '{kind: "notes", generated: $g, data: {pad: ("x" * 530000)}}' >"$tmp/big.json"
+r=$(curl -s -w '\n%{http_code}' -X POST -H "X-Orgami-Login: alice" -H 'content-type: application/json' --data-binary @"$tmp/big.json" "$base/api/board")
+[[ $(code "$r") == 413 ]] || die "a board over 512 KiB should be 413, got $(code "$r")"
+[[ $(body "$(call alice GET /api/state)" | jq .seq) == "$seq0" ]] || die "a board post must not enter the event log"
+ok "an older map is kept out, a second within 10 s is 429, a person is 403, an unknown kind 400, over 512 KiB 413, and the log never moves"
+
 # ---- two agents collide --------------------------------------------------
 
 post alice "{\"kind\":\"session.start\",\"agent\":{\"id\":\"$A\",\"machine\":\"fugaku\"},\"data\":{\"repo\":\"mileszone\",\"branch\":\"feat/a\",\"cwd\":\"/home/a/mileszone\"}}" >/dev/null
@@ -260,6 +291,8 @@ for k in session.start files thread.open thread.update msg ask thread.resolve; d
   [[ " $kinds" == *" $k "* ]] || die "the live feed never carried $k (got: $kinds)"
 done
 ok "the live feed carried session.start, files, thread.open, thread.update, msg, ask and thread.resolve"
+[[ $(jq -c 'select(.type == "board") | [.kind, .by, .data == null]' "$tmp/ws.out") == '["map","alice",true]' ]] || die "the live feed should carry one board notice, without the data: $(grep board "$tmp/ws.out")"
+ok "the live feed carried one board notice for the stored map, and not its data"
 
 # ---- both end ------------------------------------------------------------
 
