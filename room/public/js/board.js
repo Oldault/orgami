@@ -64,7 +64,7 @@ export function createBoard({ nav, view, feed, onFloor }) {
   }
 
   function select(id, { focus = false } = {}) {
-    const next = tabFromHash("#" + id, tabs);
+    const next = tabFromHash("#" + id, visibleTabs(boards));
     const was = active;
     active = next;
     drawNav();

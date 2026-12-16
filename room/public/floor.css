@@ -621,7 +621,9 @@ a.sys__text { color: var(--ink); }
 .bd-trunk--red .mk { color: var(--danger); border-radius: 50%; }
 .bd-trunk--running .mk { color: var(--attention); }
 .bd-trunk--no-ci .mk, .bd-trunk--unknown .mk { background: transparent; border: 1px dashed var(--ink-2); }
-.bd-work__ref { min-width: 5.5rem; font-size: var(--fs-s); }
+.bd-work { grid-template-columns: 4rem minmax(0, 1fr); }
+.bd-work__ref { font-size: var(--fs-s); overflow-wrap: anywhere; }
+.bd-work__ref--branch { color: var(--ink-2); font-size: var(--fs-xs); }
 .bd-work__title { font-weight: 500; }
 q.bd-work__title { quotes: "\201C" "\201D"; }
 
@@ -678,5 +680,4 @@ a.bd-edge__ev { color: var(--fold); }
   .board__in { padding-top: var(--s-4); }
   .bd-edge { grid-template-columns: minmax(0, 1fr); row-gap: 1px; }
   .bd-row { column-gap: var(--s-2); }
-  .bd-work__ref { min-width: 0; }
 }

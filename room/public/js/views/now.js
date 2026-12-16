@@ -14,26 +14,31 @@ function trunk(t) {
     h("span", { class: "bd-row__main" },
       h("span", { class: "bd-row__name mono" }, name || "trunk"),
       " ", h("span", { class: "bd-row__text" }, trunkText(t)),
-      sha && t.head.url ? [" · ", ext(t.head.url, "head " + sha, "mono")] : null,
+      sha && t.head.url ? [" · ", ext(t.head.url, "head commit")] : null,
       t.first_red && t.first_red.url ? [" · ", ext(t.first_red.url, "first red", "")] : null));
 }
 
+/* A pull request is its number on the left; a branch with no PR has no
+   number, so its name is the link and the left says what it is. */
 function work(w) {
+  const pr = w.type === "pr";
   const title = w.quoted && typeof w.quoted.title === "string" && w.quoted.title.trim() ? w.quoted.title : null;
   const files = Number(w.files_total) || 0;
   const notes = [
-    w.type === "branch" ? "no PR" : null,
+    !pr ? "no PR" : null,
     w.draft ? "draft" : null,
     w.unrelated ? "compared against no trunk" : null,
     arr(w.extra_zones).length ? "+" + arr(w.extra_zones).length + (arr(w.extra_zones).length === 1 ? " zone" : " zones") : null,
   ].filter(Boolean);
   return h("li", { class: "bd-row bd-work" },
-    h("span", { class: "bd-work__ref mono" }, ext(w.url, w.ref || w.branch || "?")),
+    h("span", { class: "bd-work__ref mono" + (pr ? "" : " bd-work__ref--branch") }, pr ? ext(w.url, w.ref || "PR") : "branch"),
     h("span", { class: "bd-row__main" },
-      title ? h("q", { class: "bd-work__title" }, title) : h("span", { class: "bd-work__title mono" }, w.branch || ""),
+      pr && title ? h("q", { class: "bd-work__title" }, title)
+        : pr ? h("span", { class: "bd-work__title mono" }, w.branch || "")
+        : h("span", { class: "bd-work__title mono" }, ext(w.url, w.branch || w.ref || "?")),
       h("span", { class: "bd-row__meta" },
         [w.author_name || w.author || null, w.age ? w.age + " ago" : null, files === 1 ? "1 file" : files + " files", ...notes].filter(Boolean).join(" · "),
-        title && w.branch ? [" · ", h("span", { class: "mono" }, w.branch)] : null)));
+        pr && title && w.branch ? [" · ", h("span", { class: "mono" }, w.branch)] : null)));
 }
 
 export function renderNow(data) {
