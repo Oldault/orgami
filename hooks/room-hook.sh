@@ -118,6 +118,14 @@ if [[ -z $work && $tool != Bash && $event != SessionStart ]]; then
   saved=$(cat "$cache/sessions/$sid.top" 2>/dev/null) || saved=""
   [[ -n $saved && -d $saved ]] && top=$saved
 fi
+# The turn's end and the session's end only close what something else
+# opened. A session the hook never placed in a checkout of the organization
+# (a cron run started in a home directory whose shell later moved into one)
+# has no lane: its idle status or its end would open one that names no
+# repository and lists nothing.
+if [[ $event == Stop || $event == SessionEnd ]] && [[ ! -e $cache/sessions/$sid.top ]]; then
+  exit 0
+fi
 printf '%s\n' "$top" >"$cache/sessions/$sid.top" 2>/dev/null || true
 
 ORGAMI=$here/bin/orgami

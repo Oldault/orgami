@@ -11,6 +11,8 @@
 #   - the set is content: an untracked file the session did not write is not
 #     in it until staged, and a change of mode alone is in neither the set
 #     nor a commit's paths;
+#   - a session the hook never placed in a checkout (started outside, its
+#     shell moved in later) opens no lane by its turn's end or its end;
 #   - a commit is sent once, with its paths, and not when its subject fails the
 #     credential screen; a push only when the upstream holds HEAD;
 #   - the session start adds one line: the room, the live lanes, the unread
@@ -526,6 +528,31 @@ check "worktree: a file in no repository, still silent" "$out" ""
 run_hook "$(ev SessionEnd "$S4")"
 wait_for '"kind":"session.end"' || true
 settle
+
+# --- a session that started outside every checkout -------------------------------------------------
+
+# A cron run starts in a home directory, and its shell moves into the shop
+# later: the hook never placed it, so its turn's end and its end open nothing.
+S5=e5e5e5e5-aaaa-bbbb-cccc-000000000005
+: >"$CURL_LOG"
+CWD=$tmp/empty run_hook "$(CWD=$tmp/empty ev SessionStart "$S5")"
+check "outside: the start, silent" "$out|$rc" "|0"
+run_hook "$(ev Stop "$S5")"
+run_hook "$(ev SessionEnd "$S5")"
+settle
+check "outside: no idle status and no end for a lane never opened" "$(cat "$CURL_LOG")" ""
+check "outside: nothing kept for it" "$(find "$D/sessions" -name 'e5e5e5e5.*' | wc -l | tr -d ' ')" 0
+# One that then edits in the shop has a lane from there, and ends it.
+echo 'export const tick = 5' >"$SHOP/src/runtime.ts"
+run_hook "$(edit PostToolUse "$S5" "$SHOP/src/runtime.ts")"
+wait_for '"kind":"files"' || true
+run_hook "$(ev SessionEnd "$S5")"
+wait_for '"kind":"session.end"' || true
+settle
+check "outside, then an edit: files, then the end" \
+  "$(grep '^BODY ' "$CURL_LOG" | cut -d' ' -f2- | jq -r '[.kind, .data.repo // "-"] | join(" ")' | tr '\n' ',')" \
+  "files shop,session.end -,"
+git -C "$SHOP" checkout -q -- src/runtime.ts
 
 # --- timing, with a room configured ------------------------------------------------------------------
 
