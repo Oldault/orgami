@@ -284,6 +284,17 @@ autonote_is_sidechain() {
     "$1" 2>/dev/null) == true ]]
 }
 
+# The directory a session started in: the first record that carries one, and
+# jq stops reading there. `jq ... | head -1` used to read it, and on a long
+# session jq was still writing when head closed the pipe: it died of SIGPIPE,
+# and under pipefail and errexit it took the whole sweep with it, before the
+# transcript was marked. Every later sweep stopped on the same transcript, so
+# a machine with one long session in the window read nothing at all.
+autonote_cwd() {
+  jq -rn 'first(inputs | select(type == "object" and (.cwd | type) == "string") | .cwd) // empty' \
+    "$1" 2>/dev/null || true
+}
+
 # orgami note-sweep [--background] — read back whatever nobody closed.
 cmd_note_sweep() {
   [[ ${ORGAMI_AUTONOTE:-1} == 0 ]] && return 0
@@ -311,7 +322,7 @@ cmd_note_sweep() {
       continue
     }
 
-    cwd=$(jq -r 'select(.cwd != null) | .cwd' "$f" 2>/dev/null | head -1)
+    cwd=$(autonote_cwd "$f")
     [[ -n $cwd && -d $cwd ]] || {
       : >"$state/autonote-$id"
       continue
