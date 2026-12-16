@@ -287,7 +287,7 @@ drafts() {
 # person's session. Sidechains skipped and marked, draft ids ASCII and unique.
 autonote() {
   ./test/autonote_sweep_test.sh </dev/null >/dev/null
-  echo "autonote: subagent transcripts skipped, draft ids ASCII and never colliding"
+  echo "autonote: subagent transcripts skipped, draft ids ASCII and never colliding, a note on the NOTE: line kept, every outcome logged, a capped session read later"
 }
 
 # The recaps tab labels every recap by its first heading, and a recap with no

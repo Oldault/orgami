@@ -247,8 +247,10 @@ cmd_note() {
   if [[ ${#tags[@]} -eq 0 && -t 0 && -t 2 ]] && command -v gum >/dev/null; then
     source "$ROOT/lib/runbook.sh"
     local picked
+    # gum draws its menu on stderr; silencing stderr here left an invisible
+    # menu waiting for a key, and `orgami note` looked hung.
     picked=$(printf '%s\n' "${RUNBOOK_TAGS[@]}" "$PLAYBOOK_TAG" "none of these" |
-      gum choose --header "File it in the runbook under…" 2>/dev/null || true)
+      gum choose --header "File it in the runbook under…" || true)
     [[ -n $picked && $picked != "none of these" ]] && tags=("$picked")
   fi
 

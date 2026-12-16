@@ -303,6 +303,11 @@ tui_card() {
     def clip($n): if ($n > 1 and length > $n) then (.[0:($n - 1)] + "…") else . end;
     def elide($n): if length > $n then ("…" + .[(length - $n + 1):]) else . end;
     def field($key; $value): "  " + $m + ($key | pad(18)) + $r + $value;
+    # A section is cut to fit a screen, but never silently: a dependent left
+    # off the list reads as a dependent that does not exist.
+    def cap($n): if length > $n
+      then .[0:($n - 1)] + ["  " + $d + "… \(length - $n + 1) more — orgami query \($name) --json" + $r]
+      else . end;
 
     (if $w > 74 then 30 elif $w > 56 then 24 else 18 end) as $lw
     | (if $w - $lw - 4 > 12 then $w - $lw - 4 else 12 end) as $ew
@@ -346,7 +351,7 @@ tui_card() {
                   else "← " + (.from | sub("^[a-z-]+:"; "")) end) as $peer
                  | mark as $mk
                  | $mk + ($peer | pad($lw)) + evidence(.evidence))
-                | unique | .[0:8])
+                | unique | cap(8))
            end)
 
       # Only a tool: edge is deployment, as on the card (lib/card.sh). A
@@ -359,7 +364,7 @@ tui_card() {
            else
              [""] + [$m + $b + "RUNS ON" + $r]
              + (map("  " + ((.to | sub("^[a-z-]+:"; "")) | pad($lw)) + evidence(.evidence))
-                | unique | .[0:8])
+                | unique | cap(8))
            end)
 
       + ($out | map(select(.kind == "uses" and (.to | startswith("vendor:"))

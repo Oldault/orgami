@@ -86,3 +86,5 @@
 @media (max-width: 900px) {
   [data-view="memory"] li.note.opened { margin: 0; padding-left: 0; padding-right: 0; }
 }
+[data-view="memory"] .md details { margin: 6px 0; }
+[data-view="memory"] .md details > summary { cursor: pointer; color: var(--faint); }

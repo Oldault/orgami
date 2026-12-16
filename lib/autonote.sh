@@ -48,6 +48,16 @@ autonote_cap_reached() {
   return 1
 }
 
+# autonote_log <transcript> <outcome> — one line per session read, in the
+# company's cache: what the reading came to. A run is detached and every
+# failure in it was silent, so a machine that drafted nothing for days could
+# not say whether the sessions held nothing or the reading broke. Kept small.
+autonote_log() {
+  local f="$DIR/cache/autonote.log"
+  [[ ! -f $f || $(wc -c <"$f") -lt 100000 ]] || : >"$f"
+  printf '%s %s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(basename "$1" .jsonl)" "$2" >>"$f" 2>/dev/null || true
+}
+
 # autonote_id <dir> <stamp-author> <first line> — an id no draft in <dir> has.
 # The slug is ASCII and can come out empty (a line with no Latin letters in
 # it); two sweeps can draft in the same second, and folding accents can turn
@@ -139,7 +149,10 @@ cmd_note_auto() {
   autonote_worth_reading "$transcript" || return 0
   # 3, not 0: the sweep has to tell "there was nothing in it" from "not today",
   # so that a session held back by the cap is read tomorrow instead of lost.
-  autonote_cap_reached && return 3
+  if autonote_cap_reached; then
+    autonote_log "$transcript" "held back: the day's cap"
+    return 3
+  fi
 
   need claude
   local model
@@ -147,31 +160,33 @@ cmd_note_auto() {
 
   local digest out
   digest=$(autonote_digest "$transcript")
-  [[ ${#digest} -gt 400 ]] || return 0
+  [[ ${#digest} -gt 400 ]] || { autonote_log "$transcript" "too short to read"; return 0; }
 
   out=$( {
     cat "$ROOT/prompts/autonote.md"
     printf '\n\nTHE SESSION\n"""\n%s\n"""\n' "$digest"
   } | model_call "$model" 2>/dev/null || true)
 
-  [[ $out == NONE* ]] && return 0
-  model_output_ok "$out" '^NOTE:' || return 0
+  [[ $out == NONE* ]] && { autonote_log "$transcript" "nothing durable"; return 0; }
+  model_output_ok "$out" '^NOTE:' || { autonote_log "$transcript" "dropped: the model's answer was an error or had no NOTE:"; return 0; }
 
   local repo tag topic body
   repo=$(sed -n 's/^REPO:[[:space:]]*//p' <<<"$out" | head -1 | tr -d ' ')
   tag=$(sed -n 's/^TAG:[[:space:]]*//p' <<<"$out" | head -1 | tr -d ' ')
   topic=$(sed -n 's/^TOPIC:[[:space:]]*//p' <<<"$out" | head -1 | tr -d ' ')
   # A pattern note keeps its blank lines: it is a sequence, and the steps in it
-  # have to stay apart. A fact is a paragraph either way.
-  body=$(sed -n '/^NOTE:/,$p' <<<"$out" | tail -n +2 | sed '/^```$/d')
+  # have to stay apart. A fact is a paragraph either way. The prompt puts the
+  # note under NOTE:, but the model often starts it on the same line; that text
+  # is the note's first sentence, and a one-line note is all of it.
+  body=$(sed -n '/^NOTE:/,$p' <<<"$out" | sed -e '1s/^NOTE:[[:space:]]*//' -e '/^```$/d')
   [[ $tag == "$PLAYBOOK_TAG" ]] || body=$(sed '/^$/d' <<<"$body")
   body=$(sed -e '/./,$!d' <<<"$body" | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}')
 
-  [[ -n ${body// /} ]] || return 0
+  [[ -n ${body// /} ]] || { autonote_log "$transcript" "dropped: an empty note"; return 0; }
 
   # The same screen that guards anything published by hand. A drafted note that
   # cannot pass it is thrown away rather than left for someone to find.
-  notes_screen "$body" "$COMPANY" >/dev/null 2>&1 || return 0
+  notes_screen "$body" "$COMPANY" >/dev/null 2>&1 || { autonote_log "$transcript" "dropped: the note failed the screen"; return 0; }
   [[ $repo == "-" ]] && repo=""
   # A repository the map has never heard of is a hallucinated one.
   if [[ -n $repo ]] && ! jq -e --arg r "$repo" 'any(.[]; .name == $r)' \
@@ -206,7 +221,13 @@ cmd_note_auto() {
   fi
   mkdir -p "$dest"
 
-  autonote_write "$dest" "$body" "$repo" "$topic" "$tag" || return 0
+  local file
+  file=$(autonote_write "$dest" "$body" "$repo" "$topic" "$tag") || {
+    autonote_log "$transcript" "dropped: the note could not be written to $dest"
+    return 0
+  }
+  autonote_log "$transcript" "drafted ${file#"$DIR"/}"
+  echo "$file"
 
   # The instance that completes a procedure writes the procedure. Only from a
   # kept note — a draft nobody has looked at yet is not evidence of anything.
