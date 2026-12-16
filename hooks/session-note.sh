@@ -46,15 +46,17 @@ fi
 state="${XDG_STATE_HOME:-$HOME/.local/state}/orgami"
 mkdir -p "$state" 2>/dev/null || exit 0
 marker="$state/autonote-${session:-unknown}"
-[[ -e $marker ]] && exit 0
-: >"$marker"
+# Taken with noclobber: a sweep claims the same marker, and only one of them
+# may read the session.
+(set -C && : >"$marker") 2>/dev/null || exit 0
 
 # Cheap gate before spending anything: did real work happen here?
 grep -qiE '"name":"(Edit|Write|Bash|NotebookEdit)"' "$transcript" 2>/dev/null || exit 0
 
 cd "$cwd" 2>/dev/null || true
-# Held back by the day's cap (status 3), the session is not read: take the
-# marker off so tomorrow's sweep reads it instead of skipping it for good.
+# Not read (status 3) — held back by the day's cap, or the model call failed:
+# note-auto has queued it, and taking the marker off lets a later sweep claim
+# it. Any other status settles the session and the marker stays.
 nohup bash -c '"$1" note-auto "$2" "$3" >/dev/null 2>&1; [ $? -ne 3 ] || rm -f "$4"' \
   _ "$ORGAMI" "$transcript" "$cwd" "$marker" >/dev/null 2>&1 &
 disown 2>/dev/null || true

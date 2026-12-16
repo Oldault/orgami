@@ -351,6 +351,67 @@ doctor_checks() {
   else
     doc_add "auto-update" 1 0 "off (ORGAMI_AUTOUPDATE=0 or \"auto_update\": false) — run orgami update by hand"
   fi
+
+  [[ -n $company && -f ${cdir:-}/config.json ]] && doctor_autonote "$cdir"
+  return 0
+}
+
+# doctor_autonote <company dir> — whether sessions are being read back: the
+# last outcome in autonote.log, the week's outcomes counted, a warning when the
+# company's checkouts had sessions and nothing was read, and any checkout whose
+# Claude Code settings turned it off. A week of silence used to look exactly
+# like a week with nothing worth writing down.
+doctor_autonote() {
+  local cdir=$1 log="$1/cache/autonote.log" since d f enc n=0 week last counts queued drafts detail
+  command -v jq >/dev/null 2>&1 || return 0
+  if [[ ${ORGAMI_AUTONOTE:-1} == 0 ]]; then
+    doc_add autonote 1 0 "off in this environment (ORGAMI_AUTONOTE=0)"
+    return 0
+  fi
+  declare -F autonote_off_in >/dev/null || source "$ROOT/lib/autonote.sh"
+
+  # The checkouts the company names — the ones `now` watches, the workspace
+  # roots — and the sessions Claude Code kept for each in the last week. Its
+  # project folder is the path with every other character turned into `-`.
+  while IFS= read -r d; do
+    [[ -n $d ]] || continue
+    d=${d/#\~/$HOME}
+    if f=$(autonote_off_in "$d"); then
+      doc_add autonote 0 0 "off for sessions in $d: ORGAMI_AUTONOTE=0 in $f" \
+        "remove ORGAMI_AUTONOTE from the env block of $f, if the team wants those sessions read"
+    fi
+    enc=$(printf '%s' "$d" | tr -c 'A-Za-z0-9' '-')
+    [[ -d $CLAUDE_DIR/projects/$enc ]] &&
+      n=$((n + $(find "$CLAUDE_DIR/projects/$enc" -maxdepth 1 -name '*.jsonl' -mtime -7 2>/dev/null | wc -l)))
+  done < <(jq -r '[(.now.checkouts // {} | .[]?), (.workspaces // [])[]?] | .[] | strings' "$cdir/config.json" 2>/dev/null || true)
+
+  since=$(date -u -d '7 days ago' +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -v-7d +%Y-%m-%dT%H:%M:%SZ)
+  week=0 counts="" last=""
+  if [[ -f $log ]]; then
+    week=$(awk -v s="$since" '$1 >= s' "$log" | wc -l)
+    # Outcomes by their first word, in a fixed order, so two runs read alike.
+    counts=$(awk -v s="$since" '$1 >= s { k = $3; sub(/:$/, "", k); c[k]++ }
+      END {
+        split("drafted nothing too dropped held failed gave skipped", o, " ")
+        split("drafted|nothing durable|too short|dropped|held back|failed|gave up|skipped", l, "|")
+        for (i = 1; i in o; i++) if (o[i] in c) printf "%s%d %s", (n++ ? ", " : ""), c[o[i]], l[i]
+      }' "$log")
+    last=$(tail -n 1 "$log" | awk '{ d = substr($1, 1, 10); $1 = ""; $2 = ""; sub(/^ +/, ""); print d ": " $0 }')
+  fi
+  queued=$(compgen -G "${XDG_STATE_HOME:-$HOME/.local/state}/orgami/autonote-*.pending" | wc -l) || queued=0
+  drafts=$(compgen -G "$cdir/notes/draft/*.md" | wc -l) || drafts=0
+
+  detail="${last:+last $last; }7 days: ${counts:-nothing read}"
+  ((queued > 0)) && detail+="; $queued waiting for a retry"
+  ((drafts > 0)) && detail+="; $drafts draft(s) wait: orgami drafts"
+  if ((week == 0 && n > 0)); then
+    doc_add autonote 0 0 "$n session(s) in the company's checkouts in 7 days, none read back — $detail" \
+      "orgami note-sweep, then read $log"
+  elif ((week > 0)) && ! grep -qE '^(drafted|nothing|too|dropped|skipped)' <<<"$(awk -v s="$since" '$1 >= s { print $3 }' "$log")"; then
+    doc_add autonote 0 0 "no reading finished in 7 days — $detail" "check that claude -p answers, then read $log"
+  else
+    doc_add autonote 1 0 "$detail"
+  fi
 }
 
 # doctor_map <company> <dir> — how old the map is, and whether the scan that

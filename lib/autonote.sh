@@ -4,6 +4,11 @@
 # until a person keeps them.
 
 AUTONOTE_DAILY_CAP=${ORGAMI_AUTONOTE_CAP:-5}
+# A session not read — held back by the cap, or its model call failed — waits
+# for a later sweep. Three failed calls, or a week of waiting, and it is given
+# up: a session nobody has read in a week is not worth a model call any more.
+AUTONOTE_TRIES=${ORGAMI_AUTONOTE_TRIES:-3}
+AUTONOTE_WAIT_DAYS=7
 
 # The conversation, minus the noise: what was asked, and what was answered.
 # Tool calls and their output are left out — they are already in git.
@@ -51,11 +56,92 @@ autonote_cap_reached() {
 # autonote_log <transcript> <outcome> — one line per session read, in the
 # company's cache: what the reading came to. A run is detached and every
 # failure in it was silent, so a machine that drafted nothing for days could
-# not say whether the sessions held nothing or the reading broke. Kept small.
+# not say whether the sessions held nothing or the reading broke. Kept small:
+# past 2000 lines the oldest half goes, rather than all of it, because doctor
+# reads the last week back out of it.
 autonote_log() {
-  local f="$DIR/cache/autonote.log"
-  [[ ! -f $f || $(wc -c <"$f") -lt 100000 ]] || : >"$f"
+  local f="$DIR/cache/autonote.log" tmp
+  AUTONOTE_LOGGED=1
+  if [[ -f $f && $(wc -l <"$f") -gt 2000 ]] && tmp=$(mktemp "$f.XXXXXX" 2>/dev/null); then
+    { tail -n 1000 "$f" >"$tmp" && mv "$tmp" "$f"; } 2>/dev/null || rm -f "$tmp"
+  fi
   printf '%s %s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(basename "$1" .jsonl)" "$2" >>"$f" 2>/dev/null || true
+}
+
+# autonote_failed <transcript> <where> <reason> — the session could not be read
+# for a reason that is not in the session: the model call failed, claude is
+# missing, the run stopped short.
+autonote_failed() {
+  autonote_later "$1" "$2" "failed: $3" try
+}
+
+# autonote_pending_file <transcript> — where a session waiting for its read is
+# recorded, beside the markers. Empty when there is no state directory.
+autonote_pending_file() {
+  local state
+  state=$(autonote_state_dir) || return 0
+  echo "$state/autonote-$(basename "$1" .jsonl).pending"
+}
+
+# autonote_later <transcript> <where> <outcome> try|wait — the session was not
+# read and goes back in the queue. Status 3 tells the hook and the sweep to take
+# their marker off. `try` counts a failure against AUTONOTE_TRIES; `wait` (the
+# cap) does not, but the week counts for both.
+autonote_later() {
+  local transcript=$1 where=$2 outcome=$3 kind=$4 p tmp tries=0 since now
+  AUTONOTE_LATER=1
+  now=$(date -u +%s)
+  since=$now
+  p=$(autonote_pending_file "$transcript")
+  if [[ -n $p && -f $p ]]; then
+    IFS=$'\t' read -r tries since < <(jq -r '[(.tries // 0), (.since // 0)] | map(tostring) | @tsv' "$p" 2>/dev/null) || true
+    [[ $tries =~ ^[0-9]+$ ]] || tries=0
+    [[ $since =~ ^[0-9]+$ && $since -gt 0 ]] || since=$now
+  fi
+  [[ $kind == try ]] && tries=$((tries + 1))
+
+  if [[ $kind == try && $tries -ge $AUTONOTE_TRIES ]]; then
+    AUTONOTE_LATER=0
+    autonote_log "$transcript" "gave up: $outcome — $tries failed reads"
+    return 0
+  fi
+  if ((now - since > AUTONOTE_WAIT_DAYS * 86400)); then
+    AUTONOTE_LATER=0
+    autonote_log "$transcript" "gave up: $outcome — waiting since $(date -u -d "@$since" +%Y-%m-%d 2>/dev/null || echo "$AUTONOTE_WAIT_DAYS days")"
+    return 0
+  fi
+
+  [[ $kind == try ]] && outcome+=" (try $tries of $AUTONOTE_TRIES, read again at the next sweep)"
+  autonote_log "$transcript" "$outcome"
+  if [[ -n $p ]] && tmp=$(mktemp "$p.XXXXXX" 2>/dev/null); then
+    { jq -n --arg t "$transcript" --arg w "$where" --argjson n "$tries" --argjson s "$since" \
+        '{transcript: $t, cwd: $w, tries: $n, since: $s}' >"$tmp" && mv "$tmp" "$p"; } 2>/dev/null || rm -f "$tmp"
+  fi
+  return 3
+}
+
+# autonote_drafted <session id> — this company already holds a draft or a note
+# read out of that session. The marker says the same on this machine; the log
+# still says it when the markers were cleared.
+autonote_drafted() {
+  [[ -f $DIR/cache/autonote.log ]] &&
+    awk -v id="$1" '$2 == id && $3 == "drafted" { f = 1 } END { exit !f }' "$DIR/cache/autonote.log"
+}
+
+# The EXIT trap of a reading. A run that stops before an outcome — a die, a
+# command failing under errexit — still leaves its line, as a failure.
+autonote_stopped() {
+  local rc=$1 later=0 p
+  if [[ ${AUTONOTE_LOGGED:-1} == 0 ]]; then
+    autonote_failed "$AUTONOTE_TRANSCRIPT" "$AUTONOTE_WHERE" "stopped before an outcome (exit $rc)" || later=$?
+    [[ $later != 3 ]] || exit 3
+  fi
+  # Settled one way or the other: the session leaves the queue.
+  if [[ ${AUTONOTE_LATER:-0} == 0 ]]; then
+    p=$(autonote_pending_file "$AUTONOTE_TRANSCRIPT")
+    [[ -z $p ]] || rm -f "$p"
+  fi
+  return 0
 }
 
 # autonote_id <dir> <stamp-author> <first line> — an id no draft in <dir> has.
@@ -115,6 +201,26 @@ autonote_write() {
   echo "$file"
 }
 
+# autonote_off_in <dir> — the Claude Code settings file that sets
+# ORGAMI_AUTONOTE=0 for sessions started in <dir>, on stdout. The local file
+# wins over the shared one, as it does in Claude Code; the checkout's root is
+# asked when <dir> itself says nothing.
+autonote_off_in() {
+  local top d f v
+  top=$(git -C "$1" rev-parse --show-toplevel 2>/dev/null || true)
+  for d in "$1" ${top:+"$top"}; do
+    for f in "$d/.claude/settings.local.json" "$d/.claude/settings.json"; do
+      [[ -f $f ]] || continue
+      v=$(jq -r '.env.ORGAMI_AUTONOTE // empty | tostring' "$f" 2>/dev/null) || continue
+      [[ -n $v ]] || continue
+      [[ $v == 0 ]] || return 1
+      echo "$f"
+      return 0
+    done
+  done
+  return 1
+}
+
 # orgami note-auto <transcript> [<cwd>] — runs detached from the hook.
 cmd_note_auto() {
   local transcript=${1:-} where=${2:-$PWD}
@@ -146,29 +252,63 @@ cmd_note_auto() {
   fi
   [[ $ok == 1 ]] || return 0
 
-  autonote_worth_reading "$transcript" || return 0
+  # A checkout that turned autonote off in its Claude Code settings has the
+  # switch only in its own sessions' environment. A sweep started from any
+  # other session does not carry it, and would read those sessions anyway.
+  local off
+  if off=$(autonote_off_in "$where"); then
+    autonote_log "$transcript" "skipped: ORGAMI_AUTONOTE=0 in $off"
+    return 0
+  fi
+
+  # From here on every way out leaves a line in the log, a crash included.
+  AUTONOTE_LOGGED=0 AUTONOTE_LATER=0 AUTONOTE_TRANSCRIPT=$transcript AUTONOTE_WHERE=$where
+  trap 'autonote_stopped $?' EXIT
+
+  # A session is drafted once. A retry, a resumed session ending again, a
+  # sweep racing the hook: none of them writes a second draft of it.
+  if autonote_drafted "$(basename "$transcript" .jsonl)"; then
+    autonote_log "$transcript" "skipped: already drafted"
+    return 0
+  fi
+
+  autonote_worth_reading "$transcript" ||
+    { autonote_log "$transcript" "skipped: under 40 records, or no edit or command in it"; return 0; }
   # 3, not 0: the sweep has to tell "there was nothing in it" from "not today",
   # so that a session held back by the cap is read tomorrow instead of lost.
   if autonote_cap_reached; then
-    autonote_log "$transcript" "held back: the day's cap"
-    return 3
+    autonote_later "$transcript" "$where" "held back: the day's cap" wait
+    return
   fi
 
-  need claude
+  if ! command -v claude >/dev/null; then
+    autonote_failed "$transcript" "$where" "claude is not on PATH"
+    return
+  fi
   local model
   model=$(cfg note_model claude-sonnet-5)
 
-  local digest out
-  digest=$(autonote_digest "$transcript")
+  # A digest that fails part-way is empty, never half-redacted: the redaction
+  # reads all of its input before it writes.
+  local digest out err rc=0 why
+  digest=$(autonote_digest "$transcript") || true
   [[ ${#digest} -gt 400 ]] || { autonote_log "$transcript" "too short to read"; return 0; }
 
+  err=$(mktemp)
   out=$( {
     cat "$ROOT/prompts/autonote.md"
     printf '\n\nTHE SESSION\n"""\n%s\n"""\n' "$digest"
-  } | model_call "$model" 2>/dev/null || true)
+  } | model_call "$model" 2>"$err") || rc=$?
+  # What the failure said, on one line: claude's stderr, else its answer.
+  why=$({ cat "$err"; printf '%s\n' "$out"; } | grep -m1 '[^[:space:]]' | cut -c1-120 || true)
+  rm -f "$err"
 
+  if [[ $rc != 0 ]] || ! model_output_ok "$out" .; then
+    autonote_failed "$transcript" "$where" "the model call failed (exit $rc)${why:+: $why}"
+    return
+  fi
   [[ $out == NONE* ]] && { autonote_log "$transcript" "nothing durable"; return 0; }
-  model_output_ok "$out" '^NOTE:' || { autonote_log "$transcript" "dropped: the model's answer was an error or had no NOTE:"; return 0; }
+  model_output_ok "$out" '^NOTE:' || { autonote_log "$transcript" "dropped: the model's answer had no NOTE:"; return 0; }
 
   local repo tag topic body
   repo=$(sed -n 's/^REPO:[[:space:]]*//p' <<<"$out" | head -1 | tr -d ' ')
@@ -219,7 +359,10 @@ cmd_note_auto() {
     publish=1
     dest="$DIR/notes"
   fi
-  mkdir -p "$dest"
+  mkdir -p "$dest" 2>/dev/null || {
+    autonote_log "$transcript" "dropped: $dest could not be created"
+    return 0
+  }
 
   local file
   file=$(autonote_write "$dest" "$body" "$repo" "$topic" "$tag") || {
@@ -284,6 +427,24 @@ autonote_is_sidechain() {
     "$1" 2>/dev/null) == true ]]
 }
 
+# The directory a session started in: the first record that carries one, and
+# jq stops reading there. `jq ... | head -1` used to read it, and on a long
+# session jq was still writing when head closed the pipe: it died of SIGPIPE,
+# and under pipefail and errexit it took the whole sweep with it, before the
+# transcript was marked. Every later sweep stopped on the same transcript, so
+# a machine with one long session in the window read nothing at all.
+autonote_cwd() {
+  jq -rn 'first(inputs | select(type == "object" and (.cwd | type) == "string") | .cwd) // empty' \
+    "$1" 2>/dev/null || true
+}
+
+# autonote_claim <state dir> <session id> — take the session's marker, or fail
+# when another reader already holds it. Created with noclobber, so two sweeps
+# started by two sessions at once cannot both read the same one.
+autonote_claim() {
+  (set -C && : >"$1/autonote-$2") 2>/dev/null
+}
+
 # orgami note-sweep [--background] — read back whatever nobody closed.
 cmd_note_sweep() {
   [[ ${ORGAMI_AUTONOTE:-1} == 0 ]] && return 0
@@ -297,7 +458,29 @@ cmd_note_sweep() {
   local state
   state=$(autonote_state_dir) || return 0
 
-  local f id cwd did=0
+  # Sessions waiting for a read come first, oldest first: they have waited
+  # longest, and the window below may no longer reach them.
+  local p f id cwd did=0 rc
+  while IFS= read -r p; do
+    [[ -f $p ]] || continue
+    [[ $did -lt $AUTONOTE_SWEEP_MAX ]] || break
+    id=${p##*/autonote-}
+    id=${id%.pending}
+    [[ -n ${CLAUDE_SESSION_ID:-} && $id == "${CLAUDE_SESSION_ID:-}" ]] && continue
+    IFS=$'\t' read -r f cwd < <(jq -r '[.transcript, .cwd] | map(. // "") | @tsv' "$p" 2>/dev/null) || true
+    [[ -f ${f:-} && -d ${cwd:-} ]] || { rm -f "$p"; continue; }
+    autonote_claim "$state" "$id" || continue
+    did=$((did + 1))
+    rc=0
+    (cmd_note_auto "$f" "$cwd" >/dev/null 2>&1) || rc=$?
+    if [[ $rc == 3 ]]; then
+      rm -f "$state/autonote-$id"
+      break
+    fi
+    # Read, or not this company's: either way it is out of the queue.
+    rm -f "$p"
+  done < <(find "$state" -maxdepth 1 -name 'autonote-*.pending' -print0 2>/dev/null | xargs -0 -r ls -tr 2>/dev/null)
+
   while read -r f; do
     [[ -f $f ]] || continue
     [[ $did -lt $AUTONOTE_SWEEP_MAX ]] || break
@@ -311,20 +494,21 @@ cmd_note_sweep() {
       continue
     }
 
-    cwd=$(jq -r 'select(.cwd != null) | .cwd' "$f" 2>/dev/null | head -1)
+    cwd=$(autonote_cwd "$f")
     [[ -n $cwd && -d $cwd ]] || {
       : >"$state/autonote-$id"
       continue
     }
 
-    : >"$state/autonote-$id"
+    autonote_claim "$state" "$id" || continue
     did=$((did + 1))
     # Contained: `load_company` exits rather than returns when there is no
     # company to load, and one unmappable checkout must not end the sweep.
-    local rc=0
+    rc=0
     (cmd_note_auto "$f" "$cwd" >/dev/null 2>&1) || rc=$?
-    # Held back by the day's cap rather than read. Take the mark off and stop:
-    # nothing else will be read today either.
+    # Not read: held back by the day's cap, or the model call failed. It is in
+    # the queue now; take the mark off and stop, since the next read would
+    # meet the same cap or the same outage.
     if [[ $rc == 3 ]]; then
       rm -f "$state/autonote-$id"
       break
