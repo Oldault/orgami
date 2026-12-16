@@ -422,7 +422,12 @@ said and writes a note if the session established something durable that is not
 visible in the code. Sessions rarely end cleanly — a window gets closed, a
 machine gets shut — so the next session sweeps up whatever was left unread,
 newest first. Five a day at most, credentials stripped before the transcript
-leaves the machine, and `ORGAMI_AUTONOTE=0` turns it off.
+leaves the machine, and `ORGAMI_AUTONOTE=0` turns it off — in the environment,
+or in a checkout's `.claude/settings.json` `env` block for that checkout alone.
+A session held back by the cap, or whose model call failed, is queued and read
+by a later sweep; three failed calls or a week of waiting give it up. No
+session is drafted twice. Every reading leaves one line in
+`cache/autonote.log`, and `orgami doctor` reports the last one and the week.
 
 ```bash
 orgami autonote            # what it does today
@@ -431,8 +436,8 @@ orgami autonote drafts     # hold them for you instead
 ```
 
 Held is the default: a note carries your name, so publishing one unattended is
-your call. Held notes wait in `notes/draft/`, the next session says how many are
-waiting, and `orgami drafts` keeps or throws each one away. With no terminal —
+your call. Held notes wait in `notes/draft/`, the next session says in one line
+how many are waiting, and `orgami drafts` keeps or throws each one away. With no terminal —
 an agent's shell — `orgami drafts --list` shows them, and `--keep <id>` or
 `--drop <id>` acts on one: a note's id is the note's own, a decision's is
 `<week>.<checksum>`. An agent shows the list and acts only on what you choose.
