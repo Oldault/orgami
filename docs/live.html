@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>What is actually running — orgami</title>
+<meta name="description" content="The map is built from committed files: every edge carries the file:line it came from, and two people scanning the same organization get the same map.…">
+<link rel="canonical" href="https://orgami.dev/live">
+<link rel="icon" href="/favicon.ico" sizes="48x48">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="apple-touch-icon" href="/brand/apple-touch-icon.png">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="orgami">
+<meta property="og:title" content="What is actually running — orgami">
+<meta property="og:description" content="The map is built from committed files: every edge carries the file:line it came from, and two people scanning the same organization get the same map.…">
+<meta property="og:url" content="https://orgami.dev/live">
+<meta property="og:image" content="https://orgami.dev/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="What is actually running — orgami">
+<meta name="twitter:description" content="The map is built from committed files: every edge carries the file:line it came from, and two people scanning the same organization get the same map.…">
+<meta name="twitter:image" content="https://orgami.dev/og.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=Instrument+Sans:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/site.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "TechArticle",
+      "headline": "What is actually running",
+      "description": "The map is built from committed files: every edge carries the file:line it came from, and two people scanning the same organization get the same map.…",
+      "url": "https://orgami.dev/live",
+      "dateModified": "2026-11-06",
+      "author": {
+        "@type": "Organization",
+        "name": "orgami",
+        "url": "https://orgami.dev/"
+      },
+      "publisher": {
+        "@type": "Organization",
+        "name": "orgami",
+        "url": "https://orgami.dev/"
+      },
+      "image": "https://orgami.dev/og.png",
+      "mainEntityOfPage": "https://orgami.dev/live"
+    },
+    {
+      "@type": "BreadcrumbList",
+      "itemListElement": [
+        {
+          "@type": "ListItem",
+          "position": 1,
+          "name": "orgami",
+          "item": "https://orgami.dev/"
+        },
+        {
+          "@type": "ListItem",
+          "position": 2,
+          "name": "Docs",
+          "item": "https://orgami.dev/docs"
+        },
+        {
+          "@type": "ListItem",
+          "position": 3,
+          "name": "What is actually running",
+          "item": "https://orgami.dev/live"
+        }
+      ]
+    }
+  ]
+}
+</script>
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header class="bar">
+  <a class="brand" href="/"><img src="/brand/logo-440.png" width="28" height="28" alt="">orgami</a>
+  <nav aria-label="Site">
+    <a href="/docs">Docs</a>
+    <a href="https://github.com/Oldault/orgami">GitHub</a>
+    <a href="/install">Install</a>
+  </nav>
+</header>
+<main id="content">
+<article class="doc">
+<h1 id="what-is-actually-running"><a class="anchor" href="#what-is-actually-running" aria-hidden="true" tabindex="-1">#</a>What is actually running</h1>
+<p>The map is built from committed files: every edge carries the <code>file:line</code> it
+came from, and two people scanning the same organization get the same map. That
+is the whole reason to trust it — and it is also its limit. <code>fly.toml</code> says the
+repo is <em>configured</em> to deploy to Fly. It does not say the app still exists, what
+domain it answers on, or that anyone has deployed it since March.</p>
+<p><code>orgami live</code> asks the providers.</p>
+<pre><code class="language-bash">orgami live                                # every provider the map already names
+orgami live --provider vercel,fly,aws      # only these
+orgami live --json                         # the file, on stdout
+</code></pre>
+<p>It writes <code>map/live.json</code> and nothing else. The graph is not touched.</p>
+<h2 id="why-it-is-kept-apart"><a class="anchor" href="#why-it-is-kept-apart" aria-hidden="true" tabindex="-1">#</a>Why it is kept apart</h2>
+<p>A reading from a cloud account is not the same kind of fact as a line in a
+committed file:</p>
+<ul>
+<li><strong>It expires.</strong> <code>READY</code> was true when the call was made. Everything rendered
+from <code>live.json</code> carries the age of the reading, and after seven days it stops
+being injected into agent context and is labelled a rumour on the repo page.</li>
+<li><strong>It is not reproducible.</strong> A teammate without the AWS role, or without a
+Vercel token, gets a different answer from the same repository. The map has to
+be the same for everyone; this cannot be.</li>
+<li><strong>It cannot be checked.</strong> There is no <code>file:line</code> to open. Each row records
+which provider and which account it came from, and that is the most it can
+offer.</li>
+</ul>
+<p>So <code>orgami live</code> is a separate command, on a separate file, and <code>orgami publish</code>
+leaves it on your machine unless you set <code>&quot;live_publish&quot;: true</code> in the config.
+<code>orgami weekly</code> refreshes a reading that already exists, and never starts one.</p>
+<h2 id="nothing-but-names-and-endpoints"><a class="anchor" href="#nothing-but-names-and-endpoints" aria-hidden="true" tabindex="-1">#</a>Nothing but names and endpoints</h2>
+<p>Project names, app names, function and service names, hostnames and aliases,
+deployment state, the account the reading came from. <strong>No environment variable
+values, no secrets, no parameter contents</strong> — <code>live.json</code> is a file that ends up
+in a git repository the day someone turns publishing on.</p>
+<h2 id="how-a-deployment-is-tied-to-a-repository"><a class="anchor" href="#how-a-deployment-is-tied-to-a-repository" aria-hidden="true" tabindex="-1">#</a>How a deployment is tied to a repository</h2>
+<p>Never by resemblance. <code>api-staging</code> is not attributed to <code>api</code>. Three things can
+make the link, and each row records which one did:</p>
+<table>
+<thead>
+<tr>
+<th><code>match</code></th>
+<th>What it means</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>map</code></td>
+<td>the graph already has a <code>deploys-to</code> edge from exactly one repo to that host — the strongest link, because a committed file put it there</td>
+</tr>
+<tr>
+<td><code>link</code></td>
+<td>the provider itself says which GitHub repository it builds from, and the organization matches</td>
+</tr>
+<tr>
+<td><code>tag</code></td>
+<td>an AWS resource carries a tag naming the repository</td>
+</tr>
+</tbody></table>
+<p>Case is not part of the test — GitHub treats <code>Billing-API</code> and <code>billing-api</code>
+as the same name — but nothing less than the whole name is: <code>billing-api-dev</code>
+is not <code>Billing-API</code>, and <code>scraphome-api</code> is not <code>scraphome</code>.</p>
+<p>Anything else lands in <code>unmatched</code>, with its state and hostname, and is counted
+in the summary line. An unattributed service is a fact worth seeing — it is
+usually either a preview environment nobody cleaned up or a service nobody
+remembers owning. When nothing at all can be attributed, <code>orgami context</code> for
+the org says how many things are running unaccounted for.</p>
+<h2 id="the-providers"><a class="anchor" href="#the-providers" aria-hidden="true" tabindex="-1">#</a>The providers</h2>
+<h3 id="fly"><a class="anchor" href="#fly" aria-hidden="true" tabindex="-1">#</a>Fly</h3>
+<p>Needs <code>flyctl</code> on PATH and an existing login. One call, <code>flyctl apps list --json</code>. An app is tied to a repo when the map already has a <code>deploys-to</code> edge
+to <code>&lt;app&gt;.fly.dev</code> — which the scan writes from <code>fly.toml</code> — or when the app
+name is exactly a repo name.</p>
+<h3 id="vercel"><a class="anchor" href="#vercel" aria-hidden="true" tabindex="-1">#</a>Vercel</h3>
+<p>Needs <code>VERCEL_TOKEN</code> (<a href="https://vercel.com/account/tokens">vercel.com/account/tokens</a>),
+and <code>VERCEL_TEAM_ID</code> when the projects belong to a team rather than a personal
+account. The CLI prints tables rather than JSON, and the field that matters —
+which GitHub repository a project builds from — is only in the REST API, so this
+reader talks to <code>api.vercel.com</code> directly. It reads project names, production
+aliases, and the state and time of the production deployment.</p>
+<h3 id="aws"><a class="anchor" href="#aws" aria-hidden="true" tabindex="-1">#</a>AWS</h3>
+<p>Needs the <code>aws</code> CLI already authenticated, and a region: <code>aws_region</code> in the
+config, <code>AWS_REGION</code>, or the one in your AWS profile.</p>
+<p>It reads Lambda functions, ECS services and Elastic Beanstalk environments, and
+it enumerates them from the services themselves rather than from the tagging
+API. That matters: <code>resourcegroupstaggingapi get-resources</code> only returns
+resources carrying at least one tag, and on a real account most of what is
+running carries none. One organization tested here had 3 of its 16 Lambdas and
+0 of its 11 ECS services visible that way — a reader built on tags alone would
+have reported an almost empty account as if that were the answer.</p>
+<p>Tags are still read, once, and used for attribution where they exist. Beanstalk
+is the one AWS service that hands back a hostname, so its environments can also
+match a <code>deploys-to</code> edge the scan already found.</p>
+<p>Nothing in an AWS account records which repository built a resource. Expect the
+first run to attribute little or nothing and to list a great deal — that list is
+the finding. Tagging what you deploy with <code>Repository=&lt;repo&gt;</code> is what turns it
+into attribution, and it is worth doing once:</p>
+<pre><code>Repository = billing-api
+</code></pre>
+<h2 id="where-it-shows-up"><a class="anchor" href="#where-it-shows-up" aria-hidden="true" tabindex="-1">#</a>Where it shows up</h2>
+<p>Once a reading exists:</p>
+<ul>
+<li><strong><code>orgami context &lt;repo&gt;</code></strong> gains a <code>## Running now</code> section, under what the
+committed files say, with the age of the reading.</li>
+<li><strong>The session-start injection</strong> gains one line, and only while the reading is
+less than seven days old.</li>
+<li><strong><code>orgami context</code></strong> for the whole org lists every repo tied to something
+running.</li>
+<li><strong><code>orgami live</code></strong> on its own prints the table and the summary.</li>
+</ul>
+<h2 id="config"><a class="anchor" href="#config" aria-hidden="true" tabindex="-1">#</a>Config</h2>
+<pre><code class="language-json">{
+  &quot;live&quot;: { &quot;providers&quot;: [&quot;vercel&quot;, &quot;fly&quot;] },
+  &quot;aws_region&quot;: &quot;eu-west-1&quot;,
+  &quot;live_publish&quot;: false
+}
+</code></pre>
+<p><code>live.providers</code> is only consulted when the map names no provider of its own —
+normally the scan has already found them.</p>
+<p class="src">Source: <a href="https://github.com/Oldault/orgami/blob/main/docs/live.md">docs/live.md</a> · updated 2026-11-06</p>
+</article>
+</main>
+<footer class="foot">
+  <nav aria-label="Documentation">
+    <p><a href="/">orgami</a> · <a href="/docs">Documentation</a></p>
+    <ul>
+      <li><a href="/notes">Five people, one memory</a></li>
+      <li><a href="/give-claude-code-context-across-repos">How to give Claude Code context across all your repositories</a></li>
+      <li><a href="/map-dependencies-between-repos">How to map dependencies between repositories in a GitHub organization</a></li>
+      <li><a href="/install">Installing orgami by hand</a></li>
+      <li><a href="/layout">Layout</a></li>
+      <li><a href="/backstage-alternative">orgami vs Backstage</a></li>
+      <li><a href="/agents">Other agents</a></li>
+      <li><a href="/map">The map</a></li>
+      <li><a href="/depth">The symbol layer</a></li>
+      <li><a href="/web">The whole map as one page</a></li>
+      <li><a href="/playbooks">The work that keeps coming round</a></li>
+      <li><a href="/testing">Trying orgami</a></li>
+      <li><a href="/live">What is actually running</a></li>
+      <li><a href="/dns">What the org has an account with</a></li>
+      <li><a href="/advise">What you are paying for twice</a></li>
+    </ul>
+  </nav>
+</footer>
+<!-- Cloudflare Web Analytics: installed by hand because the zone's automatic injection never reached pages served from the Worker's assets. -->
+<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "2639f928d06e491984f916d70fa7e7cb"}'></script>
+</body>
+</html>

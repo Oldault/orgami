@@ -1,0 +1,320 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>What the org has an account with — orgami</title>
+<meta name="description" content="orgami scan reads committed files, so it finds the vendors the code calls: a dependency on stripe, a SENTRY_DSN, a terraform provider. That is the…">
+<link rel="canonical" href="https://orgami.dev/dns">
+<link rel="icon" href="/favicon.ico" sizes="48x48">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="apple-touch-icon" href="/brand/apple-touch-icon.png">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="orgami">
+<meta property="og:title" content="What the org has an account with — orgami">
+<meta property="og:description" content="orgami scan reads committed files, so it finds the vendors the code calls: a dependency on stripe, a SENTRY_DSN, a terraform provider. That is the…">
+<meta property="og:url" content="https://orgami.dev/dns">
+<meta property="og:image" content="https://orgami.dev/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="What the org has an account with — orgami">
+<meta name="twitter:description" content="orgami scan reads committed files, so it finds the vendors the code calls: a dependency on stripe, a SENTRY_DSN, a terraform provider. That is the…">
+<meta name="twitter:image" content="https://orgami.dev/og.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=Instrument+Sans:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/site.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "TechArticle",
+      "headline": "What the org has an account with",
+      "description": "orgami scan reads committed files, so it finds the vendors the code calls: a dependency on stripe, a SENTRY_DSN, a terraform provider. That is the…",
+      "url": "https://orgami.dev/dns",
+      "dateModified": "2026-11-06",
+      "author": {
+        "@type": "Organization",
+        "name": "orgami",
+        "url": "https://orgami.dev/"
+      },
+      "publisher": {
+        "@type": "Organization",
+        "name": "orgami",
+        "url": "https://orgami.dev/"
+      },
+      "image": "https://orgami.dev/og.png",
+      "mainEntityOfPage": "https://orgami.dev/dns"
+    },
+    {
+      "@type": "BreadcrumbList",
+      "itemListElement": [
+        {
+          "@type": "ListItem",
+          "position": 1,
+          "name": "orgami",
+          "item": "https://orgami.dev/"
+        },
+        {
+          "@type": "ListItem",
+          "position": 2,
+          "name": "Docs",
+          "item": "https://orgami.dev/docs"
+        },
+        {
+          "@type": "ListItem",
+          "position": 3,
+          "name": "What the org has an account with",
+          "item": "https://orgami.dev/dns"
+        }
+      ]
+    }
+  ]
+}
+</script>
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header class="bar">
+  <a class="brand" href="/"><img src="/brand/logo-440.png" width="28" height="28" alt="">orgami</a>
+  <nav aria-label="Site">
+    <a href="/docs">Docs</a>
+    <a href="https://github.com/Oldault/orgami">GitHub</a>
+    <a href="/install">Install</a>
+  </nav>
+</header>
+<main id="content">
+<article class="doc">
+<h1 id="what-the-org-has-an-account-with"><a class="anchor" href="#what-the-org-has-an-account-with" aria-hidden="true" tabindex="-1">#</a>What the org has an account with</h1>
+<p><code>orgami scan</code> reads committed files, so it finds the vendors the code <em>calls</em>: a
+dependency on <code>stripe</code>, a <code>SENTRY_DSN</code>, a terraform provider. That is the
+checkable half of the bill, and it is also the smaller one. No repository will
+ever mention Google Workspace, Microsoft 365, the applicant tracker, the
+e-signature seats or the design tool — and on most organizations those are the
+top of the invoice.</p>
+<p>DNS finds them, because a vendor that has been set up leaves a record behind.</p>
+<pre><code class="language-bash">orgami dns                                # the domains something says the org owns
+orgami dns --domain acme.com              # one domain, on its own
+orgami dns --max-domains 10               # ask about more of them
+orgami dns --yes                          # no confirmation prompt
+orgami dns --json                         # the file, on stdout
+</code></pre>
+<p>It writes <code>map/dns.json</code> and <code>map/DNS.md</code>, and nothing else. It needs no
+credential, no token and no OAuth — just outbound DNS queries, the ones any
+resolver on the internet will answer. <code>dig</code> has to be on your PATH: the package
+is <code>bind</code> on Arch, <code>bind-tools</code> on Alpine, <code>dnsutils</code> on Debian and Ubuntu.</p>
+<h2 id="why-it-is-a-separate-command"><a class="anchor" href="#why-it-is-a-separate-command" aria-hidden="true" tabindex="-1">#</a>Why it is a separate command</h2>
+<p><code>orgami scan</code> has to stay deterministic. Every edge in <code>graph.json</code> carries a
+<code>file:line</code>, and two people scanning the same organization get the same map out
+of the same committed files. A DNS reading is not that kind of fact: it is a
+point-in-time observation with no file to open, and the next scan would wipe it
+anyway. So it lives in its own file with its own timestamp, exactly as
+<code>orgami live</code> does.</p>
+<p>It differs from <code>live.json</code> in one way, and that difference is why this one
+<strong>publishes by default</strong> while the live reading does not: a DNS record is
+public. Anyone holding the report can run the same <code>dig</code> and see the same
+answer. That makes a DNS finding reproducible and checkable after the fact,
+which is the property everything else in the docs repo has and a reading of
+somebody&#39;s cloud account does not.</p>
+<p><code>orgami advise</code> reads both files and unions them, so a DNS-discovered vendor
+shows up beside the ones the code names, and every row says which found it.</p>
+<h2 id="which-domains-get-asked-about"><a class="anchor" href="#which-domains-get-asked-about" aria-hidden="true" tabindex="-1">#</a>Which domains get asked about</h2>
+<p>Never a domain there is no reason to think the organization owns. In order:</p>
+<ol>
+<li><strong>A <code>domains</code> array in the company config.</strong> Authoritative — somebody wrote
+down what this organization owns, and that beats anything derived.<pre><code class="language-json">{ &quot;domains&quot;: [&quot;acme.com&quot;, &quot;acme.co.uk&quot;], &quot;dns_max_domains&quot;: 8 }
+</code></pre>
+</li>
+<li><strong>With no list: the domains something says the organization owns.</strong> The
+website and the contact-address domain on the organization&#39;s GitHub
+profile (one read-only <code>gh api orgs/&lt;org&gt;</code> GET; a failure is logged and the
+run goes on), plus the map&#39;s <code>host:</code> nodes whose registrable name is the
+organization&#39;s or the company&#39;s name. A host the code merely calls, with no
+ownership signal, is not queried, and is named as such. A host the
+catalogue knows as a vendor&#39;s endpoint (<code>api.stripe.com</code>) is dropped as
+that vendor&#39;s.</li>
+<li><strong>Only with no ownership signal at all: the called hosts, as a fallback.</strong>
+It says so on stderr, and the findings go into <code>unverified_vendors</code>, not
+<code>vendors</code>, and <code>DNS.md</code> lists them in a section of their own. <code>orgami advise</code>
+leaves them out.</li>
+<li><strong><code>--domain</code>, repeatable.</strong> A one-off, and it stands alone: somebody asking
+about one domain does not want four others queried alongside it.</li>
+</ol>
+<p>Provider-owned domains are dropped hard — <code>vercel.app</code>, <code>fly.dev</code>,
+<code>herokuapp.com</code>, <code>netlify.app</code>, <code>github.io</code>, <code>amazonaws.com</code>, <code>pages.dev</code>,
+<code>workers.dev</code>, <code>onrender.com</code>, <code>railway.app</code>, <code>azure.com</code>, <code>microsoft.com</code>,
+<code>google.com</code>, blog hosts such as <code>medium.com</code>, free-mail domains such as
+<code>gmail.com</code>, and the rest, plus everything <code>scan.sh</code>&#39;s <code>NOISE_DOMAINS</code> already
+refuses to make a host node out of. A provider&#39;s subdomain is caught too. Reading
+the DNS of <code>vercel.app</code> describes Vercel&#39;s zone and says nothing about anyone
+else.</p>
+<p>Whatever is dropped is named out loud, and so is whatever falls past the cap:</p>
+<pre><code>  not querying fly.dev — owned by a provider, not by this organization
+  not querying stripe.com — past the cap of 5 domains
+  raise the cap with dns_max_domains in ~/.orgami/acme/config.json
+</code></pre>
+<p>A truncated list that says nothing reads as &quot;that was everything&quot;.</p>
+<h3 id="where-the-apex-derivation-is-conservative"><a class="anchor" href="#where-the-apex-derivation-is-conservative" aria-hidden="true" tabindex="-1">#</a>Where the apex derivation is conservative</h3>
+<p><code>api.staging.acme.co.uk</code> is <code>acme.co.uk</code>, not <code>co.uk</code>. That needs to know which
+suffixes have more than one label, and orgami has no build step and will not
+download and parse the Public Suffix List to split a domain name — so it carries
+a hand-kept list of the country second-levels an organization plausibly sits
+under.</p>
+<p>A list like that will one day meet a suffix it has never heard of, and the
+failure is asymmetric: guessing <code>com.zz</code> for <code>shop.acme.com.zz</code> would send
+queries at a public suffix and attribute whatever came back to this
+organization. So when the last label is two characters — a country, which is
+where the multi-label suffixes live — and the label in front of it is one of the
+generic words those suffixes are built from (<code>com</code>, <code>co</code>, <code>net</code>, <code>org</code>, <code>ac</code>,
+<code>gov</code>, …), orgami refuses to answer rather than guess, and says how many hosts
+it dropped for that reason. <code>--domain</code> is the way through.</p>
+<h2 id="what-each-record-proves-and-what-it-does-not"><a class="anchor" href="#what-each-record-proves-and-what-it-does-not" aria-hidden="true" tabindex="-1">#</a>What each record proves, and what it does not</h2>
+<table>
+<thead>
+<tr>
+<th>Record</th>
+<th>What it means</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>txt</code></td>
+<td>a verification token — <code>atlassian-domain-verification=</code>, <code>docusign=</code>, <code>stripe-verification=</code>, <code>slack-domain-verification=</code> and friends. The strongest signal here: it is the vendor stating that this organization proved to <em>them</em> that it owns this domain. <code>google-site-verification=</code> and <code>MS=</code> are the exceptions, below</td>
+</tr>
+<tr>
+<td><code>mx</code></td>
+<td>where the mail goes, which is where the mailboxes are billed</td>
+</tr>
+<tr>
+<td><code>spf</code></td>
+<td>an <code>include:</code> or <code>redirect=</code> — a service given permission to send mail as the organization</td>
+</tr>
+<tr>
+<td><code>dmarc</code></td>
+<td>the <code>rua=</code>/<code>ruf=</code> destination in <code>_dmarc</code>. Nobody reads their own DMARC XML by hand, so that mailbox is a vendor</td>
+</tr>
+<tr>
+<td><code>cname</code></td>
+<td>a conventional subdomain pointed at somebody on purpose</td>
+</tr>
+<tr>
+<td><code>ns</code></td>
+<td>who serves the zone</td>
+</tr>
+</tbody></table>
+<p>None of them is an invoice, and none says what anything costs. A verification
+token proves an account existed at the moment somebody set it up; it does not
+prove the plan is paid, or that it is still in use. A <code>google-site-verification</code>
+token in particular is made by Search Console, which is free, as well as by
+Workspace, so it is never read as Workspace. It has a catalogue row of its own,
+<strong>Google (Search Console or Workspace)</strong>, flagged <code>no-bill</code>: the page lists it
+with its record, links to where you can see who verified the domain rather than
+to a bill, and leaves it off the org page&#39;s &quot;paid for&quot; list, and <code>orgami advise</code>
+never proposes anything about it. Google Workspace is claimed only from the MX
+records (<code>aspmx.l.google.com</code>, <code>smtp.google.com</code>, <code>googlemail.com</code>) or an SPF
+<code>include:_spf.google.com</code> — those are what say there are mailboxes.</p>
+<p>An <code>MS=</code> token has the same flaw. Every Microsoft tenant that adds a custom
+domain makes one, and a free Entra ID tenant is a Microsoft tenant, so the
+token says nothing about a Microsoft 365 subscription. It has its own row,
+<strong>Microsoft (Entra or 365)</strong>, flagged <code>no-bill</code> and treated the same way.
+Microsoft 365 is claimed only from its MX record (<code>*.mail.protection.outlook.com</code>)
+or an SPF <code>include:spf.protection.outlook.com</code>.</p>
+<p>A reading taken before either split still files the token under Workspace or
+Microsoft 365 in <code>dns.json</code>. <code>orgami advise</code> counts a DNS row only while the
+catalogue still matches that kind of record for that vendor, so the old token
+is ignored there; run <code>orgami dns</code> again to relabel it on the DNS page.</p>
+<p><strong>A vendor that does not appear was not found in this organization&#39;s public
+DNS</strong>, which is not the same fact as not being in use.</p>
+<h3 id="the-subdomains-it-asks-about"><a class="anchor" href="#the-subdomains-it-asks-about" aria-hidden="true" tabindex="-1">#</a>The subdomains it asks about</h3>
+<p>The apex records cost one query each. CNAMEs cost one query <em>per name per
+domain</em>, so the list is short and every name on it is a convention rather than a
+guess: <code>www</code>, <code>app</code>, <code>mail</code>, <code>status</code>, <code>help</code>, <code>support</code>, <code>docs</code>, <code>blog</code>,
+<code>careers</code>, <code>pay</code>, <code>billing</code>. Those are where Statuspage, Zendesk, Intercom, Help
+Scout, GitBook, Mintlify, Ghost, Webflow, Greenhouse, Lever, Ashby, Stripe&#39;s
+hosted pages and Chargebee actually live. Anything rarer is a <code>dig</code> away.</p>
+<h3 id="how-far-spf-is-followed"><a class="anchor" href="#how-far-spf-is-followed" aria-hidden="true" tabindex="-1">#</a>How far SPF is followed</h3>
+<p>One level, and only into the organization&#39;s own zone.</p>
+<p>Both halves matter. SPF records get split, so the apex says
+<code>include:_spf.acme.com</code> and every vendor the organization actually invited is
+one name further along — not following would miss all of them. But following
+anywhere else finds the wrong thing: <code>sendgrid.net</code>&#39;s own record includes
+SendGrid&#39;s netblocks and whatever SendGrid resells, none of which this
+organization chose. Attributing a vendor&#39;s vendors to the customer is worse than
+missing one.</p>
+<h2 id="nothing-secret-and-nothing-wholesale"><a class="anchor" href="#nothing-secret-and-nothing-wholesale" aria-hidden="true" tabindex="-1">#</a>Nothing secret, and nothing wholesale</h2>
+<p>DNS is public, so this is mostly safe by construction — but <code>dns.json</code> is a file
+that gets committed to a docs repo, and a zone dump is not a finding. Only the
+records that matched a signal in <code>lib/vendors.tsv</code> are recorded. Everything else
+is counted and thrown away, and the count is reported:</p>
+<pre><code>10 vendor(s) across 2 domain(s), from 32 queries — 45 of 94 records matched the catalogue
+</code></pre>
+<p>Within one vendor, three records of each domain and record kind are kept and the
+rest are counted — five <code>docusign=</code> tokens on one domain are five copies of one
+finding.</p>
+<h2 id="the-evidence-line"><a class="anchor" href="#the-evidence-line" aria-hidden="true" tabindex="-1">#</a>The evidence line</h2>
+<pre><code>TXT anthropic.com &quot;atlassian-domain-verification=I9Xbb3XhdwM5exlpz4aYPu3j6WwEaPCBQwANPQ…&quot; (dig 2026-08-19)
+</code></pre>
+<p>The record type, the exact name queried, the record text and the day it was
+read — enough to run the same check and see the same thing. A TXT record runs to
+255 characters and a DKIM key runs well past it, so a long one is cut; the whole
+of it is one <code>dig</code> away.</p>
+<h2 id="the-file"><a class="anchor" href="#the-file" aria-hidden="true" tabindex="-1">#</a>The file</h2>
+<p><code>map/dns.json</code> holds <code>vendors</code>, the accounts on domains something says the
+organization owns, and <code>counts.vendors</code>. A fallback reading adds <code>unverified</code>
+(the domains read with no ownership signal), <code>unverified_vendors</code> (the same
+shape as <code>vendors</code>) and <code>counts.unverified_vendors</code>. <code>origin</code> says where the
+domain list came from, for example <code>the website on the acme GitHub profile</code>.</p>
+<h2 id="where-it-shows-up"><a class="anchor" href="#where-it-shows-up" aria-hidden="true" tabindex="-1">#</a>Where it shows up</h2>
+<ul>
+<li><strong><code>map/DNS.md</code></strong> — the page, one section per vendor, published with the rest
+of the map.</li>
+<li><strong><code>orgami advise</code></strong> — vendors from DNS are unioned with the ones from code.
+Each row of every evidence table says <code>code</code> or <code>dns</code>, a vendor both agree on
+says so, and a vendor only DNS found gets its own proposal kind:
+<code>dns-only-vendor:&lt;id&gt;</code>. See <a href="/advise">advise.md</a>.</li>
+<li><strong><code>orgami weekly</code></strong> refreshes a reading that already exists, and never starts
+one. A timer that began querying somebody&#39;s domains because it was installed
+is not a timer anyone asked for.</li>
+</ul>
+<h2 id="staleness"><a class="anchor" href="#staleness" aria-hidden="true" tabindex="-1">#</a>Staleness</h2>
+<p>A DNS record changes far less often than a running deployment, so the threshold
+is 90 days rather than the seven <code>orgami live</code> uses. Past that, <code>DNS.md</code> and the
+advise report say the reading&#39;s age out loud — a domain can be moved to a
+different provider in an afternoon.</p>
+<h2 id="config"><a class="anchor" href="#config" aria-hidden="true" tabindex="-1">#</a>Config</h2>
+<pre><code class="language-json">{
+  &quot;domains&quot;: [&quot;acme.com&quot;, &quot;acme.co.uk&quot;],
+  &quot;dns_max_domains&quot;: 8
+}
+</code></pre>
+<p>Neither is required. Without <code>domains</code>, the domains come from the GitHub
+profile and the map, as above; without
+<code>dns_max_domains</code>, five domains are queried and the rest are named and skipped.</p>
+<p class="src">Source: <a href="https://github.com/Oldault/orgami/blob/main/docs/dns.md">docs/dns.md</a> · updated 2026-11-06</p>
+</article>
+</main>
+<footer class="foot">
+  <nav aria-label="Documentation">
+    <p><a href="/">orgami</a> · <a href="/docs">Documentation</a></p>
+    <ul>
+      <li><a href="/notes">Five people, one memory</a></li>
+      <li><a href="/give-claude-code-context-across-repos">How to give Claude Code context across all your repositories</a></li>
+      <li><a href="/map-dependencies-between-repos">How to map dependencies between repositories in a GitHub organization</a></li>
+      <li><a href="/install">Installing orgami by hand</a></li>
+      <li><a href="/layout">Layout</a></li>
+      <li><a href="/backstage-alternative">orgami vs Backstage</a></li>
+      <li><a href="/agents">Other agents</a></li>
+      <li><a href="/map">The map</a></li>
+      <li><a href="/depth">The symbol layer</a></li>
+      <li><a href="/web">The whole map as one page</a></li>
+      <li><a href="/playbooks">The work that keeps coming round</a></li>
+      <li><a href="/testing">Trying orgami</a></li>
+      <li><a href="/live">What is actually running</a></li>
+      <li><a href="/dns">What the org has an account with</a></li>
+      <li><a href="/advise">What you are paying for twice</a></li>
+    </ul>
+  </nav>
+</footer>
+<!-- Cloudflare Web Analytics: installed by hand because the zone's automatic injection never reached pages served from the Worker's assets. -->
+<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "2639f928d06e491984f916d70fa7e7cb"}'></script>
+</body>
+</html>

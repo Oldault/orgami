@@ -1,0 +1,255 @@
+#!/usr/bin/env bash
+# Render docs/*.md into the HTML pages orgami.dev serves, plus /docs and the
+# sitemap. Maintainer-run; the output is committed, so the Worker stays a plain
+# static-assets server with no build step.
+#
+#   script/site
+#
+# Writes docs/<slug>.html for every top-level docs/*.md, docs/docs.html and
+# docs/sitemap.xml. Never touches docs/index.html or docs/404.html: those are
+# written by hand.
+set -euo pipefail
+
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+
+SITE=https://orgami.dev
+REPO=https://github.com/Oldault/orgami
+
+die() { printf 'site: %s\n' "$*" >&2; exit 1; }
+log() { printf 'site: %s\n' "$*" >&2; }
+
+command -v node >/dev/null || die "node is not installed — marked runs on it"
+command -v jq >/dev/null || die "jq is not installed"
+
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+shopt -s nullglob
+mds=(docs/*.md)
+[[ ${#mds[@]} -gt 0 ]] || die "no docs/*.md to render"
+
+# marked is fetched by npx rather than vendored: this script is the only thing
+# that needs it, and nothing at runtime does. NODE_PATH points at npx's cache so
+# the renderer below can require() it.
+bin=$(cd "$work" && npx --yes -p marked@15 which marked) || die "could not fetch marked@15 with npx"
+NODE_PATH=$(dirname "$(dirname "$bin")")
+export NODE_PATH
+
+# The markdown half: one body file per page and one manifest line with the
+# title and description, both already HTML-escaped. Links are rewritten here,
+# on the token tree, so nothing has to pattern-match the rendered HTML.
+cat >"$work/render.js" <<'JS'
+const fs = require('fs');
+const path = require('path');
+const { Marked } = require('marked');
+const [out, repo, ...files] = process.argv.slice(2);
+
+const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;')
+  .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const unesc = s => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"')
+  .replace(/&#39;/g, "'").replace(/&amp;/g, '&');
+const plain = html => unesc(html.replace(/<[^>]*>/g, '')).replace(/\s+/g, ' ').trim();
+
+// A link is written for GitHub's view of the repo: relative to docs/. A
+// sibling .md becomes its page, anything else under docs/ is served from the
+// site root, and a path that climbs out of docs/ only exists on GitHub.
+function rewrite(href) {
+  // An absolute link to a doc on GitHub is the same page here; keep the reader on the site.
+  const gh = href && href.match(/^https:\/\/github\.com\/Oldault\/orgami\/blob\/main\/docs\/([^\/#?]+)\.md(#.*)?$/);
+  if (gh) return '/' + gh[1] + (gh[2] || '');
+  if (!href || /^([a-z][a-z0-9+.-]*:|\/\/|#|\/)/i.test(href)) return href;
+  const m = href.match(/^([^#?]*)(.*)$/);
+  const p = path.posix.normalize('docs/' + m[1]);
+  if (p.startsWith('docs/')) {
+    const rest = p.slice(5);
+    if (/^[^/]+\.md$/.test(rest)) return '/' + rest.replace(/\.md$/, '') + m[2];
+    return '/' + rest + m[2];
+  }
+  if (p.startsWith('../')) return href;
+  return repo + '/blob/main/' + p + m[2];
+}
+
+for (const file of files) {
+  const slug = path.basename(file, '.md');
+  const src = fs.readFileSync(file, 'utf8');
+  const seen = new Map();
+  const slugify = text => {
+    let id = text.toLowerCase().trim().replace(/[^\p{L}\p{N}\s_-]/gu, '').replace(/\s/g, '-');
+    const n = seen.get(id);
+    seen.set(id, n === undefined ? 0 : n + 1);
+    return n === undefined ? id : `${id}-${n + 1}`;
+  };
+  const marked = new Marked({ gfm: true });
+  marked.use({
+    renderer: {
+      heading({ tokens, depth }) {
+        const inner = this.parser.parseInline(tokens);
+        const id = slugify(plain(inner));
+        return `<h${depth} id="${esc(id)}"><a class="anchor" href="#${esc(id)}" aria-hidden="true" tabindex="-1">#</a>${inner}</h${depth}>\n`;
+      },
+      // The docs are written for GitHub, where stray HTML is mostly shown as
+      // text. Escaping it keeps a placeholder like <org> from vanishing.
+      html({ text }) { return esc(text); },
+    },
+  });
+  const tokens = marked.lexer(src);
+  marked.walkTokens(tokens, t => {
+    if (t.type === 'link' || t.type === 'image') t.href = rewrite(t.href);
+  });
+  const h1 = tokens.find(t => t.type === 'heading' && t.depth === 1);
+  // A lead-in that ends in a colon introduces a block and says nothing alone.
+  const paras = tokens.filter(t => t.type === 'paragraph');
+  const para = paras.find(t => !/:\s*$/.test(t.text)) || paras[0];
+  const title = h1 ? plain(marked.parseInline(h1.text)) : slug;
+  let desc = para ? plain(marked.parseInline(para.text)) : title;
+  if (desc.length > 155) desc = desc.slice(0, 154).replace(/\s+\S*$/, '') + '…';
+  fs.writeFileSync(path.join(out, slug + '.body.html'), marked.parser(tokens));
+  process.stdout.write(JSON.stringify({ slug, file, title, description: desc }) + '\n');
+}
+JS
+
+node "$work/render.js" "$work" "$REPO" "${mds[@]}" | jq -s 'sort_by(.title | ascii_downcase)' >"$work/pages.json"
+
+lastmod() {
+  local d
+  d=$(git log -1 --format=%cs -- "$1" 2>/dev/null || true)
+  echo "${d:-$(date +%F)}"
+}
+
+esc() {
+  local s=$1
+  # Quoted replacements: bash 5.2 reads a bare & in one as the matched text.
+  s=${s//&/"&amp;"}; s=${s//</"&lt;"}; s=${s//>/"&gt;"}; s=${s//\"/"&quot;"}
+  printf '%s' "$s"
+}
+
+# Every page links every other page from its footer: the crawler finds them
+# all from any one of them.
+footer_links=$(jq -r '.[] | "      <li><a href=\"/\(.slug)\">\(.title | gsub("&";"&amp;") | gsub("<";"&lt;"))</a></li>"' "$work/pages.json")
+
+# head <title> <description> <path> <json-ld>; arguments are plain text.
+page() {
+  local title=$1 desc=$2 url=$SITE$3 ld=$4 body=$5
+  local t d
+  t=$(esc "$title"); d=$(esc "$desc")
+  cat <<HTML
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>$t — orgami</title>
+<meta name="description" content="$d">
+<link rel="canonical" href="$url">
+<link rel="icon" href="/favicon.ico" sizes="48x48">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="apple-touch-icon" href="/brand/apple-touch-icon.png">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="orgami">
+<meta property="og:title" content="$t — orgami">
+<meta property="og:description" content="$d">
+<meta property="og:url" content="$url">
+<meta property="og:image" content="$SITE/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="$t — orgami">
+<meta name="twitter:description" content="$d">
+<meta name="twitter:image" content="$SITE/og.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=Instrument+Sans:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/site.css">
+<script type="application/ld+json">
+$ld
+</script>
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header class="bar">
+  <a class="brand" href="/"><img src="/brand/logo-440.png" width="28" height="28" alt="">orgami</a>
+  <nav aria-label="Site">
+    <a href="/docs">Docs</a>
+    <a href="$REPO">GitHub</a>
+    <a href="/install">Install</a>
+  </nav>
+</header>
+<main id="content">
+$body
+</main>
+<footer class="foot">
+  <nav aria-label="Documentation">
+    <p><a href="/">orgami</a> · <a href="/docs">Documentation</a></p>
+    <ul>
+$footer_links
+    </ul>
+  </nav>
+</footer>
+<!-- Cloudflare Web Analytics: installed by hand because the zone's automatic injection never reached pages served from the Worker's assets. -->
+<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "2639f928d06e491984f916d70fa7e7cb"}'></script>
+</body>
+</html>
+HTML
+}
+
+# JSON-LD is built by jq; "</" is escaped so a title can never close the tag.
+ld_json() {
+  jq -n --arg site "$SITE" --arg title "$1" --arg desc "$2" --arg path "$3" --arg date "$4" '
+    {"@type":"Organization", name:"orgami", url:($site + "/")} as $org
+    | ($site + $path) as $url
+    | {"@context":"https://schema.org", "@graph":[
+        {"@type":"TechArticle", headline:$title, description:$desc, url:$url,
+         dateModified:$date, author:$org, publisher:$org,
+         image:($site + "/og.png"), mainEntityOfPage:$url},
+        {"@type":"BreadcrumbList", itemListElement:(
+          [{"@type":"ListItem", position:1, name:"orgami", item:($site + "/")},
+           {"@type":"ListItem", position:2, name:"Docs", item:($site + "/docs")}]
+          + (if $path == "/docs" then [] else
+             [{"@type":"ListItem", position:3, name:$title, item:$url}] end))}
+      ]}' | sed 's#</#<\\/#g'
+}
+
+write() {
+  local dest=$1 tmp
+  tmp=$(mktemp "$work/out.XXXXXX")
+  cat >"$tmp"
+  chmod 644 "$tmp"
+  mv "$tmp" "$dest"
+}
+
+n=$(jq length "$work/pages.json")
+for ((i = 0; i < n; i++)); do
+  slug=$(jq -r ".[$i].slug" "$work/pages.json")
+  file=$(jq -r ".[$i].file" "$work/pages.json")
+  title=$(jq -r ".[$i].title" "$work/pages.json")
+  desc=$(jq -r ".[$i].description" "$work/pages.json")
+  case $slug in index | 404 | docs) log "skipping $file: $slug.html is not generated"; continue ;; esac
+  date=$(lastmod "$file")
+  body=$(printf '<article class="doc">\n%s\n<p class="src">Source: <a href="%s/blob/main/%s">%s</a> · updated %s</p>\n</article>' \
+    "$(cat "$work/$slug.body.html")" "$REPO" "$file" "$file" "$date")
+  page "$title" "$desc" "/$slug" "$(ld_json "$title" "$desc" "/$slug" "$date")" "$body" | write "docs/$slug.html"
+  printf '%s\t%s\n' "$slug" "$date" >>"$work/dates.tsv"
+  log "docs/$slug.html  ($title)"
+done
+
+# /docs: the index of every page, title and description.
+list=$(jq -r '.[] | select(.slug != "index" and .slug != "404" and .slug != "docs")
+  | (.title | gsub("&";"&amp;") | gsub("<";"&lt;")) as $t
+  | (.description | gsub("&";"&amp;") | gsub("<";"&lt;")) as $d
+  | "  <li><a href=\"/\(.slug)\">\($t)</a><p>\($d)</p></li>"' "$work/pages.json")
+newest=$(cut -f2 "$work/dates.tsv" | sort | tail -1)
+idx_desc="How orgami maps a GitHub organization, what it writes, and how to run it: install, the map, notes, playbooks, the web view and agents."
+body=$(printf '<article class="doc">\n<h1>orgami documentation</h1>\n<p class="lede">%s</p>\n<ul class="index">\n%s\n</ul>\n</article>' "$(esc "$idx_desc")" "$list")
+page "orgami documentation" "$idx_desc" "/docs" "$(ld_json "orgami documentation" "$idx_desc" "/docs" "$newest")" "$body" | write docs/docs.html
+log "docs/docs.html  ($(wc -l <"$work/dates.tsv") pages)"
+
+{
+  echo '<?xml version="1.0" encoding="UTF-8"?>'
+  echo '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
+  printf '  <url><loc>%s/</loc><lastmod>%s</lastmod></url>\n' "$SITE" "$(lastmod docs/index.html)"
+  printf '  <url><loc>%s/docs</loc><lastmod>%s</lastmod></url>\n' "$SITE" "$newest"
+  while IFS=$'\t' read -r slug date; do
+    printf '  <url><loc>%s/%s</loc><lastmod>%s</lastmod></url>\n' "$SITE" "$slug" "$date"
+  done <"$work/dates.tsv"
+  echo '</urlset>'
+} | write docs/sitemap.xml
+log "docs/sitemap.xml"
+echo "docs/docs.html docs/sitemap.xml $(cut -f1 "$work/dates.tsv" | sed 's#.*#docs/&.html#' | tr '\n' ' ')"

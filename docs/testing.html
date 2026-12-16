@@ -1,0 +1,292 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trying orgami — orgami</title>
+<meta name="description" content="This is the page to follow if you were asked to try orgami and say what broke. It takes about fifteen minutes, needs a GitHub organization you belong to,…">
+<link rel="canonical" href="https://orgami.dev/testing">
+<link rel="icon" href="/favicon.ico" sizes="48x48">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="apple-touch-icon" href="/brand/apple-touch-icon.png">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="orgami">
+<meta property="og:title" content="Trying orgami — orgami">
+<meta property="og:description" content="This is the page to follow if you were asked to try orgami and say what broke. It takes about fifteen minutes, needs a GitHub organization you belong to,…">
+<meta property="og:url" content="https://orgami.dev/testing">
+<meta property="og:image" content="https://orgami.dev/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Trying orgami — orgami">
+<meta name="twitter:description" content="This is the page to follow if you were asked to try orgami and say what broke. It takes about fifteen minutes, needs a GitHub organization you belong to,…">
+<meta name="twitter:image" content="https://orgami.dev/og.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=Instrument+Sans:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/site.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "TechArticle",
+      "headline": "Trying orgami",
+      "description": "This is the page to follow if you were asked to try orgami and say what broke. It takes about fifteen minutes, needs a GitHub organization you belong to,…",
+      "url": "https://orgami.dev/testing",
+      "dateModified": "2026-11-06",
+      "author": {
+        "@type": "Organization",
+        "name": "orgami",
+        "url": "https://orgami.dev/"
+      },
+      "publisher": {
+        "@type": "Organization",
+        "name": "orgami",
+        "url": "https://orgami.dev/"
+      },
+      "image": "https://orgami.dev/og.png",
+      "mainEntityOfPage": "https://orgami.dev/testing"
+    },
+    {
+      "@type": "BreadcrumbList",
+      "itemListElement": [
+        {
+          "@type": "ListItem",
+          "position": 1,
+          "name": "orgami",
+          "item": "https://orgami.dev/"
+        },
+        {
+          "@type": "ListItem",
+          "position": 2,
+          "name": "Docs",
+          "item": "https://orgami.dev/docs"
+        },
+        {
+          "@type": "ListItem",
+          "position": 3,
+          "name": "Trying orgami",
+          "item": "https://orgami.dev/testing"
+        }
+      ]
+    }
+  ]
+}
+</script>
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header class="bar">
+  <a class="brand" href="/"><img src="/brand/logo-440.png" width="28" height="28" alt="">orgami</a>
+  <nav aria-label="Site">
+    <a href="/docs">Docs</a>
+    <a href="https://github.com/Oldault/orgami">GitHub</a>
+    <a href="/install">Install</a>
+  </nav>
+</header>
+<main id="content">
+<article class="doc">
+<h1 id="trying-orgami"><a class="anchor" href="#trying-orgami" aria-hidden="true" tabindex="-1">#</a>Trying orgami</h1>
+<p>This is the page to follow if you were asked to try orgami and say what broke.
+It takes about fifteen minutes, needs a GitHub organization you belong to, and
+pushes nothing anywhere unless you ask it to.</p>
+<h2 id="where-it-runs"><a class="anchor" href="#where-it-runs" aria-hidden="true" tabindex="-1">#</a>Where it runs</h2>
+<table>
+<thead>
+<tr>
+<th>Platform</th>
+<th>Status</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Linux</td>
+<td>supported</td>
+</tr>
+<tr>
+<td>macOS</td>
+<td>supported, with bash 4.4 or newer from Homebrew — the <code>/bin/bash</code> 3.2 Apple ships is refused</td>
+</tr>
+<tr>
+<td>WSL (Windows)</td>
+<td>supported — use the Linux instructions inside WSL</td>
+</tr>
+<tr>
+<td>Windows without WSL</td>
+<td>not supported for testing; <code>bootstrap.ps1</code> installs into WSL or Git Bash, but only WSL runs the timer</td>
+</tr>
+</tbody></table>
+<p>On macOS orgami starts with <code>#!/usr/bin/env bash</code>, so the Homebrew bash has to
+come before <code>/bin</code> on <code>PATH</code>. On an older bash every command stops with:</p>
+<pre><code>orgami: needs bash 4.4 or newer (this is 3.2.57(1)-release) — on macOS: brew install bash, then open a new terminal
+</code></pre>
+<h2 id="what-to-install"><a class="anchor" href="#what-to-install" aria-hidden="true" tabindex="-1">#</a>What to install</h2>
+<p><code>git</code>, <code>gh</code> and <code>jq</code> 1.6 or newer are required (1.7 or newer makes <code>orgami doc</code>
+several times faster). <code>fzf</code> (0.29 or newer) is for <code>orgami view</code>,
+<code>gum</code> for the wizard and the menu. <code>python3</code> is only for <code>orgami mcp</code> and
+<code>orgami depth</code>. <code>claude</code> (Claude Code) is only for the parts a model writes:
+the weekly recap, the daily digest, session notes, playbooks. Everything else
+works without it.</p>
+<p>The bootstrap script installs whatever is missing — through Homebrew, pacman,
+apt, dnf or winget — and on macOS installs a newer bash when the one on <code>PATH</code>
+is older than 4.4:</p>
+<pre><code class="language-bash">curl -fsSL https://raw.githubusercontent.com/Oldault/orgami/main/bootstrap.sh | bash
+gh auth login        # if you are not signed in already
+</code></pre>
+<p>On macOS, if it installed bash, open a new terminal before going on.
+<code>--dry-run</code> prints every step without doing any of them. Doing it by hand is in
+<a href="/install">install.md</a>.</p>
+<h2 id="check-the-machine"><a class="anchor" href="#check-the-machine" aria-hidden="true" tabindex="-1">#</a>Check the machine</h2>
+<pre><code class="language-bash">orgami doctor
+</code></pre>
+<p>One screen: each tool, the <code>gh</code> sign-in and its scopes, the git protocol, the
+timer&#39;s <code>PATH</code>, the Claude Code plugin and its hooks, the configured company,
+auto-update. Each failing line carries the command that fixes it. It exits 1
+only when something blocks, writes nothing, and its only network call is
+<code>gh auth status</code>. Paste its output into any bug report.</p>
+<h2 id="fifteen-minutes"><a class="anchor" href="#fifteen-minutes" aria-hidden="true" tabindex="-1">#</a>Fifteen minutes</h2>
+<p>Use an organization you are a member of. orgami maps organizations only — a
+personal account is refused with <code>orgami maps GitHub organizations — &lt;login&gt; is a personal account</code>.</p>
+<pre><code class="language-bash">orgami init                       # the wizard; answer &quot;nowhere&quot; to where reports go
+</code></pre>
+<p>or, without questions, and with nothing to publish to:</p>
+<pre><code class="language-bash">orgami init trial --org &lt;github-org&gt; --no-docs
+orgami scan                       # clones every active repo into ~/.orgami/trial/cache/src
+</code></pre>
+<p>Then look at what it made:</p>
+<pre><code class="language-bash">orgami view                       # Map, Repos, Notes, Recaps — needs a terminal and fzf 0.29+
+orgami query &lt;repo&gt;               # one node and every edge, with the evidence
+orgami card &lt;repo&gt;                # the repo&#39;s page: stack, commands, links
+orgami context &lt;repo&gt;             # what an agent is handed at session start
+orgami doc                        # map/ARCHITECTURE.md and the repo cards
+orgami web --open                 # the whole map as one page, in the browser
+</code></pre>
+<p>Write something down, and read it back:</p>
+<pre><code class="language-bash">orgami note --repo &lt;repo&gt; &quot;something true about this repo that is not in the code&quot;
+orgami notes --repo &lt;repo&gt;
+</code></pre>
+<p>The note stays on your machine until <code>orgami sync</code>. The week&#39;s numbers need
+no model:</p>
+<pre><code class="language-bash">orgami pull                       # this week&#39;s merged pull requests
+orgami report --stats-only        # the numbers, no model call
+orgami daily --stats-only
+</code></pre>
+<p>If <code>claude</code> is installed, <code>orgami report</code> writes the recap around those numbers.
+Check a figure or two against GitHub.</p>
+<p>If a colleague already mapped the same organization into a docs repo, or you
+can use a second machine or user account, try picking it up instead of
+scanning:</p>
+<pre><code class="language-bash">orgami join                       # finds the repo that holds the map
+orgami join trial2 --repo &lt;docs-repo-url&gt;   # the same, without questions
+</code></pre>
+<h2 id="what-to-look-for"><a class="anchor" href="#what-to-look-for" aria-hidden="true" tabindex="-1">#</a>What to look for</h2>
+<p><strong>A wrong edge is the most valuable report.</strong> Every edge carries the file and
+line it came from — <code>orgami query &lt;repo&gt;</code> prints it, and in <code>orgami view</code> it is
+in the preview pane. The file is in the checkout the scan made, under the repo
+the edge starts from:</p>
+<pre><code class="language-bash">orgami query web --json | jq -c &#39;.edges.out[] | select(.kind == &quot;references&quot;)&#39;
+# {&quot;from&quot;:&quot;repo:web&quot;,&quot;to&quot;:&quot;repo:billing&quot;,&quot;kind&quot;:&quot;references&quot;,&quot;evidence&quot;:&quot;package.json:14&quot;,...}
+sed -n 14p ~/.orgami/trial/cache/src/web/package.json
+</code></pre>
+<p>Then say which of these it is:</p>
+<ul>
+<li>the line does not say what the edge claims</li>
+<li>the edge is right but the line is not the one that proves it</li>
+<li>an edge is missing — name the file and line that should have produced it</li>
+<li>a framework, service, host or deploy target was not recognized, or was named wrong</li>
+</ul>
+<p>Also worth reporting: a command that hangs, a message with no next step, a
+number in a recap that does not match GitHub, a step that asked a question it
+had no flag for, anything that wrote to a repository you did not ask it to.</p>
+<p><code>changes-with</code> and <code>shares-config</code> edges are <em>inferred</em> — two repos merging in
+the same week, two repos reading the same variable name. They are correlation
+by design; report one only if the underlying fact is wrong.</p>
+<h2 id="reporting"><a class="anchor" href="#reporting" aria-hidden="true" tabindex="-1">#</a>Reporting</h2>
+<p>Open an issue on <a href="https://github.com/Oldault/orgami/issues/new/choose">Oldault/orgami</a>:</p>
+<ul>
+<li><strong><a href="https://github.com/Oldault/orgami/issues/new?template=wrong-map.yml">Wrong map</a></strong> —
+an edge that is not real, one that is missing, something not recognized.</li>
+<li><strong><a href="https://github.com/Oldault/orgami/issues/new?template=bug.yml">Bug report</a></strong> —
+a command that fails, hangs, or does something other than it says. Paste
+<code>orgami doctor</code>.</li>
+</ul>
+<p>Replace client repository names, hostnames and tokens with stand-ins
+(<code>acme-inc</code>, <code>repo-one</code>, <code>host.example.com</code>) before pasting. A credential that
+got past the note screening goes by email to <a href="mailto:ad@antoinedv.com">ad@antoinedv.com</a>, not to an issue.</p>
+<h2 id="removing-it"><a class="anchor" href="#removing-it" aria-hidden="true" tabindex="-1">#</a>Removing it</h2>
+<pre><code class="language-bash">orgami uninstall --dry-run        # what would go
+orgami uninstall                  # the PATH link, completions, the skill, timers,
+                                  # the cron line, Cursor hook and MCP entries,
+                                  # git-hook lines, the Claude Code plugin
+orgami uninstall --purge          # also ~/.orgami and the clone in ~/.local/share/orgami
+</code></pre>
+<p><code>--purge</code> keeps the clone if it has uncommitted changes. Nothing in a docs repo
+or anything published is touched. Without a terminal it needs <code>--yes</code>.</p>
+<h2 id="trying-it-with-claude-code"><a class="anchor" href="#trying-it-with-claude-code" aria-hidden="true" tabindex="-1">#</a>Trying it with Claude Code</h2>
+<p>orgami is built to be driven by a coding agent: every step has a flag, and a
+step that would ask a question stops at once and names the flag instead. Paste
+this into Claude Code, with <code>&lt;github-org&gt;</code> replaced:</p>
+<pre><code class="language-text">Install orgami, check this machine with it, map the GitHub organization
+&lt;github-org&gt;, and tell me what looks wrong in the map. Rules:
+
+- Your shell has no terminal. Never wait on a prompt: if orgami says &quot;there is
+  no terminal&quot;, rerun with the flag it names. If a step needs sudo or a
+  password, stop and give me the exact command to run myself.
+- Do not run publish, sync, autosync, review or weekly, and do not pass --yes
+  to anything. Nothing should be pushed.
+
+Steps:
+1. curl -fsSL https://raw.githubusercontent.com/Oldault/orgami/main/bootstrap.sh | bash
+   then: export PATH=&quot;$HOME/.local/bin:$PATH&quot;
+   On macOS, if it installed a newer bash, stop and tell me to restart Claude
+   Code from a new terminal.
+2. orgami doctor --json. For every check with &quot;ok&quot;: false, give me its &quot;fix&quot;.
+   If any check is &quot;blocking&quot;: true, stop there.
+3. orgami init trial --org &lt;github-org&gt; --no-docs
+4. orgami scan (it can take a few minutes on a large org), then orgami doc.
+5. jq &#39;{repos: [.nodes[] | select(.id | startswith(&quot;repo:&quot;))] | length,
+        edges: (.edges | length)}&#39; ~/.orgami/trial/map/graph.json
+6. Pick the three repos with the most edges. For each:
+   orgami query &lt;repo&gt; --json, then for five edges in .edges.out whose
+   &quot;evidence&quot; is a file:line, open that line under
+   ~/.orgami/trial/cache/src/&lt;repo&gt;/ and say whether it supports the edge. Read the repo&#39;s README and say what the map
+   missed: a service it calls, where it deploys, how it is run or tested.
+7. orgami context &lt;repo&gt; for one of them, and say whether it would have helped
+   you start work there.
+8. Report: the doctor failures, the counts from step 5, every edge you judged
+   wrong or unsupported (from, to, kind, evidence, and the line itself), and
+   what was missing. Write each wrong edge so I can paste it into
+   https://github.com/Oldault/orgami/issues/new?template=wrong-map.yml with
+   repository names replaced by stand-ins.
+9. Do not uninstall. Tell me the command: orgami uninstall --purge
+</code></pre>
+<p>orgami&#39;s own model calls run with no tools and none of your Claude Code
+settings or hooks, so the session above is the only thing acting on your
+machine. More on agents in <a href="/agents">agents.md</a>.</p>
+<p class="src">Source: <a href="https://github.com/Oldault/orgami/blob/main/docs/testing.md">docs/testing.md</a> · updated 2026-11-06</p>
+</article>
+</main>
+<footer class="foot">
+  <nav aria-label="Documentation">
+    <p><a href="/">orgami</a> · <a href="/docs">Documentation</a></p>
+    <ul>
+      <li><a href="/notes">Five people, one memory</a></li>
+      <li><a href="/give-claude-code-context-across-repos">How to give Claude Code context across all your repositories</a></li>
+      <li><a href="/map-dependencies-between-repos">How to map dependencies between repositories in a GitHub organization</a></li>
+      <li><a href="/install">Installing orgami by hand</a></li>
+      <li><a href="/layout">Layout</a></li>
+      <li><a href="/backstage-alternative">orgami vs Backstage</a></li>
+      <li><a href="/agents">Other agents</a></li>
+      <li><a href="/map">The map</a></li>
+      <li><a href="/depth">The symbol layer</a></li>
+      <li><a href="/web">The whole map as one page</a></li>
+      <li><a href="/playbooks">The work that keeps coming round</a></li>
+      <li><a href="/testing">Trying orgami</a></li>
+      <li><a href="/live">What is actually running</a></li>
+      <li><a href="/dns">What the org has an account with</a></li>
+      <li><a href="/advise">What you are paying for twice</a></li>
+    </ul>
+  </nav>
+</footer>
+<!-- Cloudflare Web Analytics: installed by hand because the zone's automatic injection never reached pages served from the Worker's assets. -->
+<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "2639f928d06e491984f916d70fa7e7cb"}'></script>
+</body>
+</html>

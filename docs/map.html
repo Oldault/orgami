@@ -1,0 +1,394 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The map — orgami</title>
+<meta name="description" content="Deployment files are looked for below the root: Dockerfiles, compose files and *.tf up to five levels down (four for *.tf), with tests/, fixtures/,…">
+<link rel="canonical" href="https://orgami.dev/map">
+<link rel="icon" href="/favicon.ico" sizes="48x48">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="apple-touch-icon" href="/brand/apple-touch-icon.png">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="orgami">
+<meta property="og:title" content="The map — orgami">
+<meta property="og:description" content="Deployment files are looked for below the root: Dockerfiles, compose files and *.tf up to five levels down (four for *.tf), with tests/, fixtures/,…">
+<meta property="og:url" content="https://orgami.dev/map">
+<meta property="og:image" content="https://orgami.dev/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="The map — orgami">
+<meta name="twitter:description" content="Deployment files are looked for below the root: Dockerfiles, compose files and *.tf up to five levels down (four for *.tf), with tests/, fixtures/,…">
+<meta name="twitter:image" content="https://orgami.dev/og.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=Instrument+Sans:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/site.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "TechArticle",
+      "headline": "The map",
+      "description": "Deployment files are looked for below the root: Dockerfiles, compose files and *.tf up to five levels down (four for *.tf), with tests/, fixtures/,…",
+      "url": "https://orgami.dev/map",
+      "dateModified": "2026-11-06",
+      "author": {
+        "@type": "Organization",
+        "name": "orgami",
+        "url": "https://orgami.dev/"
+      },
+      "publisher": {
+        "@type": "Organization",
+        "name": "orgami",
+        "url": "https://orgami.dev/"
+      },
+      "image": "https://orgami.dev/og.png",
+      "mainEntityOfPage": "https://orgami.dev/map"
+    },
+    {
+      "@type": "BreadcrumbList",
+      "itemListElement": [
+        {
+          "@type": "ListItem",
+          "position": 1,
+          "name": "orgami",
+          "item": "https://orgami.dev/"
+        },
+        {
+          "@type": "ListItem",
+          "position": 2,
+          "name": "Docs",
+          "item": "https://orgami.dev/docs"
+        },
+        {
+          "@type": "ListItem",
+          "position": 3,
+          "name": "The map",
+          "item": "https://orgami.dev/map"
+        }
+      ]
+    }
+  ]
+}
+</script>
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header class="bar">
+  <a class="brand" href="/"><img src="/brand/logo-440.png" width="28" height="28" alt="">orgami</a>
+  <nav aria-label="Site">
+    <a href="/docs">Docs</a>
+    <a href="https://github.com/Oldault/orgami">GitHub</a>
+    <a href="/install">Install</a>
+  </nav>
+</header>
+<main id="content">
+<article class="doc">
+<h1 id="the-map"><a class="anchor" href="#the-map" aria-hidden="true" tabindex="-1">#</a>The map</h1>
+<p><code>orgami scan</code> shallow-clones every non-archived, non-fork repo in the org — eight
+at a time behind a progress bar, <code>--jobs N</code> to change that — and pattern-matches
+what is committed. <code>--jobs</code> and <code>--depth</code> take positive whole numbers, and one
+scan per company runs at a time: a second is refused while the first runs.
+<code>exclude</code> patterns in the config (<code>orgami init --exclude</code>) are regular
+expressions matched against repo names — <code>-infra$</code>, <code>^archived-</code> — not globs:</p>
+<table>
+<thead>
+<tr>
+<th>Looking for</th>
+<th>Where</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Deployment tooling</td>
+<td><code>.github/workflows</code> actions, <code>Dockerfile</code>, <code>config/deploy.yml</code> (Kamal), <code>fly.toml</code>, <code>vercel.json</code>, <code>netlify.toml</code>, <code>render.yaml</code>, <code>serverless.yml</code>, <code>Chart.yaml</code>, <code>Procfile</code>, <code>*.tf</code>, <code>ansible.cfg</code>, Kubernetes manifests, <code>.gitlab-ci.yml</code>, <code>Jenkinsfile</code>, <code>.circleci/config.yml</code>, <code>wrangler.toml</code> (Cloudflare), <code>railway.json</code>, <code>.coolify/</code>, <code>app.json</code> with Dokku&#39;s own keys, <code>captain-definition</code> (CapRover), <code>template.yaml</code> with the SAM transform, <code>cdk.json</code>, <code>supabase/config.toml</code></td>
+</tr>
+<tr>
+<td>Servers and endpoints</td>
+<td>Kamal <code>servers:</code>, Fly app names, Cloudflare routes and custom domains, Kubernetes <code>- host:</code> lines, <code>.env.example</code></td>
+</tr>
+<tr>
+<td>Backing services</td>
+<td>compose file images, <code>*_URL</code> / <code>*_HOST</code> names in every <code>.env.example</code></td>
+</tr>
+<tr>
+<td>Third-party vendors</td>
+<td>dependency manifests at the root and in every workspace package or nested project, every <code>.env.example</code> a package keeps, variable reads in source code, literal URLs in code and config, terraform providers, workflow actions, and vendor config file names (<code>eas.json</code>, <code>fly.toml</code>, <code>wrangler.toml</code>, <code>vercel.json</code>…), matched against <code>lib/vendors.tsv</code></td>
+</tr>
+<tr>
+<td>Third-party accounts</td>
+<td>not from the scan at all — <code>orgami dns</code> reads the organization&#39;s public DNS for verification tokens, MX, SPF, DMARC, conventional CNAMEs and nameservers, against the same <code>lib/vendors.tsv</code>. Its own file, its own clock: <a href="/dns">docs/dns.md</a></td>
+</tr>
+<tr>
+<td>Repo-to-repo links</td>
+<td><code>github.com/org/other</code>, <code>ghcr.io/org/other</code>, <code>@org/other</code>, and dependency manifests naming a sibling repo</td>
+</tr>
+<tr>
+<td>What a repo is</td>
+<td>framework (Next.js, NestJS, Express, AdonisJS, Rails, Django, FastAPI, Parse, Go, …), package manager, runtime version, and the same per workspace package</td>
+</tr>
+<tr>
+<td>How to work on it</td>
+<td><code>package.json</code> scripts (a workspace package&#39;s as <code>&lt;script&gt; (&lt;dir&gt;)</code>, each with its <code>package.json:line</code>), Makefile targets, <code>bin/setup</code>-style scripts, Procfile process types</td>
+</tr>
+<tr>
+<td>What it serves</td>
+<td>Express/Nest/Fastify routes, Next.js API routes and route handlers (under <code>src/</code> and in workspace packages too), Parse cloud functions, Flask and FastAPI decorators, Rails routes. A route quoted in a comment is not one</td>
+</tr>
+<tr>
+<td>What it calls</td>
+<td>literal URLs in source, matched against the hosts other repos declare as their own</td>
+</tr>
+<tr>
+<td>Shared contracts</td>
+<td>distinctive environment variables read by more than one repo</td>
+</tr>
+</tbody></table>
+<p>Deployment files are looked for below the root: Dockerfiles, compose files and
+<code>*.tf</code> up to five levels down (four for <code>*.tf</code>), with <code>tests/</code>, <code>fixtures/</code>,
+<code>examples/</code>, <code>templates/</code> and <code>playground/</code> skipped, and nested <code>.env.example</code>
+files are read. Cloudflare: no host comes from a wrangler <code>name</code>; only declared
+routes and custom domains become hosts, and a Pages project is cited at its
+<code>pages_build_output_dir</code> line.</p>
+<p>A monorepo is read per package: the packages <code>pnpm-workspace.yaml</code>,
+<code>package.json</code> <code>workspaces</code> or <code>lerna.json</code> declare, otherwise the
+<code>package.json</code> files two levels down. Environment names are ranked — the ones
+an example env file declares first, then the ones read in code — and a name
+mentioned only in Markdown, <code>docs/</code> or tests is left out.</p>
+<p>The vendor reading ignores commented-out lines, Markdown, <code>docs/</code>, tests,
+example, playground and demo directories, reference and third-party copies,
+files over 512 KiB, <code>go.mod</code> <code>// indirect</code> requirements, and public hosts such
+as font CDNs, OAuth scope URLs and public job boards.</p>
+<p>The result is <code>map/graph.json</code> — a flat list of nodes and edges, nothing else.
+<code>ARCHITECTURE.md</code>, the mermaid diagrams, <code>graph.html</code> and the terminal view are
+all rendered from it, so there is one source of truth and it diffs cleanly week
+to week.</p>
+<p><strong>Nothing in the graph is a model&#39;s guess</strong>, and <code>orgami doc --narrate</code> adds
+one Claude-written summary paragraph on top, clearly separated from the facts
+underneath it.</p>
+<h2 id="extracted-and-inferred"><a class="anchor" href="#extracted-and-inferred" aria-hidden="true" tabindex="-1">#</a>Extracted and inferred</h2>
+<p>Most edges are <em>extracted</em>: a literal string sat in a committed file, and the
+edge carries the <code>file:line</code> you can open. A few are <em>inferred</em>: nothing
+declared them, they were resolved by matching one repo&#39;s reading against
+another&#39;s. Every edge says which it is, in a <code>confidence</code> field, and everything
+that renders the graph says it too.</p>
+<table>
+<thead>
+<tr>
+<th>Edge</th>
+<th>Why</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>calls</code></td>
+<td>inferred — a repo&#39;s literal URL matched a host exactly one other repo claims as its own</td>
+</tr>
+<tr>
+<td><code>shares-config</code></td>
+<td>inferred — two repos read the same distinctive environment variable name. A name six or more repos declare, or one made only of generic words (<code>DATABASE_URL</code>, <code>DB_HOST</code>, <code>API_URL</code>), makes no edge</td>
+</tr>
+<tr>
+<td><code>changes-with</code></td>
+<td>inferred — the two keep landing pull requests in the same week, by more than one author. <code>orgami scan</code> keeps these edges, and <code>imports</code>, by rebuilding them from <code>coupling.json</code> and <code>depth.json</code></td>
+</tr>
+<tr>
+<td><code>imports</code></td>
+<td>either — extracted when the specifier names the organization, inferred when a bare name merely equals a repo name</td>
+</tr>
+<tr>
+<td>everything else</td>
+<td>extracted — <code>uses</code>, <code>deploys-to</code>, <code>depends-on</code>, <code>reaches</code>, <code>references</code> all point at a file</td>
+</tr>
+</tbody></table>
+<p>Both kinds are worth having. Only one of them can be checked, and a map that
+does not say which is which is quietly lying about the difference. In
+<code>ARCHITECTURE.md</code> an inferred edge is a dotted arrow and carries <em>(inferred)</em> in
+the evidence list; in <code>orgami view</code> and <code>orgami query</code> it is prefixed <code>~</code>; in
+<code>graph.html</code> it is a dashed line you can switch off entirely.</p>
+<p>An edge written before the field existed still reads correctly: <code>calls</code>,
+<code>shares-config</code> and <code>changes-with</code> are only ever produced by resolution, so
+that is how they are reported.</p>
+<p>What the scan cannot see, it does not invent. Services wired together by runtime
+environment variables, a service mesh, or a shared gateway leave no trace in a
+repository, so a missing edge means &quot;not found in committed configuration&quot; and
+never &quot;not connected&quot;.</p>
+<h2 id="the-map-as-a-picture"><a class="anchor" href="#the-map-as-a-picture" aria-hidden="true" tabindex="-1">#</a>The map as a picture</h2>
+<p><code>orgami doc</code> also writes <code>map/graph.html</code> — the same graph, force-directed, in
+one file you can open. It is generated from <code>graph.json</code> and nothing else, and
+it is self-contained: no CDN, no fonts, no network at all, so it works from a
+<code>file://</code> URL, inside a private repository, and on a plane.</p>
+<pre><code class="language-bash">orgami html     # just the page, without re-rendering the rest
+</code></pre>
+<p>Click a node and the panel shows both directions of every edge with the evidence
+it came from and whether that evidence is a line you can open. Type to filter,
+switch node kinds on and off, and switch inferred edges off when you only want
+what is written down. Layout is seeded from the node names, so the same map
+draws the same way on every machine — a screenshot in a pull request matches
+what the next person sees.</p>
+<p><code>orgami publish</code> commits it beside <code>ARCHITECTURE.md</code>.</p>
+<h2 id="the-terminal-view"><a class="anchor" href="#the-terminal-view" aria-hidden="true" tabindex="-1">#</a>The terminal view</h2>
+<p><code>orgami view</code> opens the map, the repos, the team&#39;s notes and the recaps as one
+screen: a list on the left, a preview on the right, and a header that says how
+stale the map is and whether this week has a recap yet.</p>
+<pre><code>orgami · acme · acme-inc                                    mapped yesterday
+ Map │ Repos │ Notes │ Recaps                 44 repos · 348 edges · recap 2026-W33
+map ›                                                                    53/53
+  ▪ billing-api        repo    Go          Payments and webhook delivery
+  ▪ web                repo    TypeScript  Customer dashboard
+  ◆ api.acme.com       host
+  ◈ kamal              tool
+  ▣ postgres           service
+ tab switch · type filter · enter print · ctrl-o github · ctrl-n note · esc quit
+</code></pre>
+<p>Four tabs, <code>tab</code> and <code>shift-tab</code> between them:</p>
+<table>
+<thead>
+<tr>
+<th>Tab</th>
+<th>What the list holds</th>
+<th>What the preview shows</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>Map</strong></td>
+<td>every node — repos first, then languages, tools, services, vendors and hosts</td>
+<td>the node, and both directions of every edge that named it</td>
+</tr>
+<tr>
+<td><strong>Repos</strong></td>
+<td>one row per repo: language, runtime, how many edges touch it, when it was last pushed</td>
+<td>the repo&#39;s card — how to run it, what it talks to, where it ships, what it serves, what it reads, and the team&#39;s notes on it</td>
+</tr>
+<tr>
+<td><strong>Notes</strong></td>
+<td>what the team has recorded, newest first</td>
+<td>the note, its author and its age</td>
+</tr>
+<tr>
+<td><strong>Recaps</strong></td>
+<td>every weekly recap on disk</td>
+<td>the recap, through <code>glow</code> when it is installed</td>
+</tr>
+</tbody></table>
+<p>Typing filters the list. <code>enter</code> prints whatever is under the cursor into your
+scrollback, so it can be copied or piped. <code>ctrl-o</code> opens the repo on GitHub,
+<code>ctrl-n</code> writes a note already attached to the repo you are looking at, <code>ctrl-r</code>
+re-reads the map from disk, and <code>esc</code> leaves.</p>
+<p>Every pane is a subcommand underneath, which is why the same text comes back
+outside the app:</p>
+<pre><code class="language-bash">orgami query thruster    # one node and its edges, as text
+orgami query kamal
+orgami query 51.158.10.20
+</code></pre>
+<p>Colour is on when a terminal is attached and off when the output is piped, so
+<code>orgami query x | grep</code> stays clean. <code>NO_COLOR</code> turns it off everywhere.</p>
+<p><code>--json</code> prints the same node and the same two directions of edges as one
+object, so a dashboard, a CI screen or an agent&#39;s tool reads the map without
+parsing the pane or re-implementing the lookup:</p>
+<pre><code class="language-bash">orgami query thruster --json | jq &#39;.edges.out[] | select(.kind == &quot;deploys-to&quot;)&#39;
+</code></pre>
+<pre><code class="language-json">{
+  &quot;id&quot;: &quot;repo:thruster&quot;,
+  &quot;kind&quot;: &quot;repo&quot;,
+  &quot;name&quot;: &quot;thruster&quot;,
+  &quot;meta&quot;: { &quot;language&quot;: &quot;Ruby&quot; },
+  &quot;edges&quot;: {
+    &quot;out&quot;: [{ &quot;to&quot;: &quot;host:api.example.com&quot;, &quot;kind&quot;: &quot;deploys-to&quot;,
+              &quot;evidence&quot;: &quot;config/deploy.yml:12&quot;, &quot;confidence&quot;: &quot;extracted&quot; }],
+    &quot;in&quot;: [{ &quot;from&quot;: &quot;repo:web&quot;, &quot;kind&quot;: &quot;calls&quot;,
+             &quot;evidence&quot;: &quot;src/api.ts:31&quot;, &quot;confidence&quot;: &quot;inferred&quot; }]
+  }
+}
+</code></pre>
+<p>Every edge carries its <code>evidence</code> and its <code>confidence</code>, in both directions, and
+<code>signal</code> where the scan recorded which kind of fact matched. A consumer that
+cannot tell an extracted edge from an inferred one is reading the map wrong, so
+the JSON never leaves the distinction out — an edge nobody tagged is classified
+by its kind, the same way the text pane and <code>graph.html</code> classify it.</p>
+<h2 id="the-files-beside-the-map"><a class="anchor" href="#the-files-beside-the-map" aria-hidden="true" tabindex="-1">#</a>The files beside the map</h2>
+<ul>
+<li><strong><code>CONVENTIONS.md</code></strong> — every <code>AGENTS.md</code>, <code>CLAUDE.md</code> and <code>CONTRIBUTING.md</code>
+committed anywhere in the org, with the <code>.github</code> repo&#39;s copy marked as the
+org-wide default. An agent reads how this team writes code without opening
+forty repositories.</li>
+<li><strong><code>DECISIONS.md</code></strong> — durable decisions mined from merged pull requests each
+week: what was adopted or dropped, what constraint was accepted, what was
+rejected and why. One fragment per week, so the record only grows. Every
+bullet carries its pull request.</li>
+<li><strong><code>RUNBOOK.md</code> and <code>runbooks/&lt;repo&gt;.md</code></strong> — the operational half. Per repo:
+how to run it, which workflow ships it and on what trigger, the health
+endpoint it serves, where its alerts go, what it drags with it when it
+changes, and what the recaps already recorded as <em>do not</em>. A repo with no
+deploying workflow says so — that is a finding, not a blank. Six note tags
+(<code>setup</code>, <code>deploy</code>, <code>rollback</code>, <code>incident</code>, <code>gotcha</code>, <code>oncall</code>) file a note
+straight into the matching section, so the page gets better every time
+somebody loses an afternoon and writes it down.</li>
+<li><strong><code>depth.json</code></strong> — the symbol layer, when <code>orgami depth</code> has run: what each
+repo exports and where, and which packages it imports most.</li>
+<li><strong><code>coupling.json</code></strong> — which repos keep landing changes together, counted by
+same-day and same-week co-occurrence, bots excluded. Correlation, not
+dependency, and labelled as such — but it is the blast radius no static scan
+can see, and it sharpens every week the timer runs. Each pair carries
+<code>stable</code>, true when it becomes a <code>changes-with</code> edge: more than one week or
+day, and more than one author. The card and the page show stable pairs only.</li>
+</ul>
+<h2 id="the-repo-card"><a class="anchor" href="#the-repo-card" aria-hidden="true" tabindex="-1">#</a>The repo card</h2>
+<p><code>orgami card &lt;repo&gt;</code>, and <code>map/repos/&lt;repo&gt;.md</code> from <code>orgami doc</code>, are the same
+page. Its sections: how to run it (each command with the <code>file:line</code> it was
+read from), <strong>Packages</strong> for a workspace, <strong>Endpoints</strong> and <strong>Configuration</strong>
+(saying &quot;N of M&quot; when the list is capped), <strong>Runs on</strong> (<code>deployed with</code> lists
+tools only, then hosts, <code>reaches</code> and backing services), <strong>Vendors</strong> by name
+with their evidence, and the instruction files, a second name for the same file
+given as &quot;(also <code>CLAUDE.md</code>)&quot;. The <code>ARCHITECTURE.md</code> table has the columns
+Repo, Language, Deployed with, Vendors, Depends on, Reaches and References.</p>
+<p><code>map/repos.json</code> holds each repo&#39;s profile. Besides the lists the card shows,
+it carries <code>env_total</code> and <code>routes_total</code> (the counts before the cap),
+<code>workspaces</code> (<code>[{dir, name, frameworks}]</code>), <code>agent_doc_aliases</code> (<code>{alias: kept}</code>), and <code>commands.evidence</code> (<code>{script: &quot;path:line&quot;}</code>, always present).</p>
+<h2 id="deeper-than-the-scan-goes"><a class="anchor" href="#deeper-than-the-scan-goes" aria-hidden="true" tabindex="-1">#</a>Deeper than the scan goes</h2>
+<p>Everything above is pattern-matched, which is what keeps it cheap and portable.
+<code>orgami depth</code> parses instead — every file through a tree-sitter grammar — and
+answers the questions a pattern match cannot: which repo defines a symbol, what
+each repo actually exports, and which imports really are cross-repo references.
+It needs grammars installed, so it is optional and lives in its own file:
+<a href="/depth">docs/depth.md</a>.</p>
+<h2 id="what-the-scan-will-not-tell-you"><a class="anchor" href="#what-the-scan-will-not-tell-you" aria-hidden="true" tabindex="-1">#</a>What the scan will not tell you</h2>
+<p>Everything above comes from committed files, which is what makes it checkable
+and the same for everyone. It is also why the map can say a repo is <em>configured</em>
+to deploy somewhere and not whether it still does. <code>orgami live</code> asks the
+providers themselves and keeps the answer in its own file, on its own clock —
+<a href="/live">docs/live.md</a>.</p>
+<p>It is also why the map names the vendors the code <em>calls</em> and none of the ones
+it merely has an account with. Nothing in a repository mentions Google
+Workspace, the applicant tracker or the e-signature seats. <code>orgami dns</code> reads
+those out of the organization&#39;s own public DNS, into <code>map/dns.json</code> — also its
+own file, because a DNS reading has no <code>file:line</code> either, though unlike a cloud
+reading anyone can re-run the <code>dig</code> and check it. <a href="/dns">docs/dns.md</a>.</p>
+<p class="src">Source: <a href="https://github.com/Oldault/orgami/blob/main/docs/map.md">docs/map.md</a> · updated 2026-11-06</p>
+</article>
+</main>
+<footer class="foot">
+  <nav aria-label="Documentation">
+    <p><a href="/">orgami</a> · <a href="/docs">Documentation</a></p>
+    <ul>
+      <li><a href="/notes">Five people, one memory</a></li>
+      <li><a href="/give-claude-code-context-across-repos">How to give Claude Code context across all your repositories</a></li>
+      <li><a href="/map-dependencies-between-repos">How to map dependencies between repositories in a GitHub organization</a></li>
+      <li><a href="/install">Installing orgami by hand</a></li>
+      <li><a href="/layout">Layout</a></li>
+      <li><a href="/backstage-alternative">orgami vs Backstage</a></li>
+      <li><a href="/agents">Other agents</a></li>
+      <li><a href="/map">The map</a></li>
+      <li><a href="/depth">The symbol layer</a></li>
+      <li><a href="/web">The whole map as one page</a></li>
+      <li><a href="/playbooks">The work that keeps coming round</a></li>
+      <li><a href="/testing">Trying orgami</a></li>
+      <li><a href="/live">What is actually running</a></li>
+      <li><a href="/dns">What the org has an account with</a></li>
+      <li><a href="/advise">What you are paying for twice</a></li>
+    </ul>
+  </nav>
+</footer>
+<!-- Cloudflare Web Analytics: installed by hand because the zone's automatic injection never reached pages served from the Worker's assets. -->
+<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "2639f928d06e491984f916d70fa7e7cb"}'></script>
+</body>
+</html>

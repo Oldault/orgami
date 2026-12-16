@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>orgami documentation — orgami</title>
+<meta name="description" content="How orgami maps a GitHub organization, what it writes, and how to run it: install, the map, notes, playbooks, the web view and agents.">
+<link rel="canonical" href="https://orgami.dev/docs">
+<link rel="icon" href="/favicon.ico" sizes="48x48">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="apple-touch-icon" href="/brand/apple-touch-icon.png">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="orgami">
+<meta property="og:title" content="orgami documentation — orgami">
+<meta property="og:description" content="How orgami maps a GitHub organization, what it writes, and how to run it: install, the map, notes, playbooks, the web view and agents.">
+<meta property="og:url" content="https://orgami.dev/docs">
+<meta property="og:image" content="https://orgami.dev/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="orgami documentation — orgami">
+<meta name="twitter:description" content="How orgami maps a GitHub organization, what it writes, and how to run it: install, the map, notes, playbooks, the web view and agents.">
+<meta name="twitter:image" content="https://orgami.dev/og.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=Instrument+Sans:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/site.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "TechArticle",
+      "headline": "orgami documentation",
+      "description": "How orgami maps a GitHub organization, what it writes, and how to run it: install, the map, notes, playbooks, the web view and agents.",
+      "url": "https://orgami.dev/docs",
+      "dateModified": "2026-12-16",
+      "author": {
+        "@type": "Organization",
+        "name": "orgami",
+        "url": "https://orgami.dev/"
+      },
+      "publisher": {
+        "@type": "Organization",
+        "name": "orgami",
+        "url": "https://orgami.dev/"
+      },
+      "image": "https://orgami.dev/og.png",
+      "mainEntityOfPage": "https://orgami.dev/docs"
+    },
+    {
+      "@type": "BreadcrumbList",
+      "itemListElement": [
+        {
+          "@type": "ListItem",
+          "position": 1,
+          "name": "orgami",
+          "item": "https://orgami.dev/"
+        },
+        {
+          "@type": "ListItem",
+          "position": 2,
+          "name": "Docs",
+          "item": "https://orgami.dev/docs"
+        }
+      ]
+    }
+  ]
+}
+</script>
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header class="bar">
+  <a class="brand" href="/"><img src="/brand/logo-440.png" width="28" height="28" alt="">orgami</a>
+  <nav aria-label="Site">
+    <a href="/docs">Docs</a>
+    <a href="https://github.com/Oldault/orgami">GitHub</a>
+    <a href="/install">Install</a>
+  </nav>
+</header>
+<main id="content">
+<article class="doc">
+<h1>orgami documentation</h1>
+<p class="lede">How orgami maps a GitHub organization, what it writes, and how to run it: install, the map, notes, playbooks, the web view and agents.</p>
+<ul class="index">
+  <li><a href="/notes">Five people, one memory</a><p>The map and the recaps are generated. What a team knows is not — the cause someone found at 2am, the reason the obvious fix does not work, the step…</p></li>
+  <li><a href="/give-claude-code-context-across-repos">How to give Claude Code context across all your repositories</a><p>A coding agent sees one checkout. orgami gives Claude Code, Cursor and other MCP clients a checked map of the whole GitHub organization at session start.</p></li>
+  <li><a href="/map-dependencies-between-repos">How to map dependencies between repositories in a GitHub organization</a><p>orgami scans every repo in a GitHub organization and maps which ones reference, call and deploy alongside each other, each edge citing the file and line.</p></li>
+  <li><a href="/install">Installing orgami by hand</a><p>The one-command install in the README covers macOS, Linux, WSL and Windows. This page is for doing each step yourself, or for a machine where the…</p></li>
+  <li><a href="/layout">Layout</a><p>Company state, never in this repo:</p></li>
+  <li><a href="/backstage-alternative">orgami vs Backstage</a><p>orgami is a lightweight Backstage alternative: it maps a GitHub organization from what is already committed, with no YAML to keep and nothing to host.</p></li>
+  <li><a href="/agents">Other agents</a><p>Nothing here is Claude-only. The map is markdown and JSON on disk, and the CLI is the interface — only the plugin, the skill and the session hook are…</p></li>
+  <li><a href="/map">The map</a><p>Deployment files are looked for below the root: Dockerfiles, compose files and *.tf up to five levels down (four for *.tf), with tests/, fixtures/,…</p></li>
+  <li><a href="/depth">The symbol layer</a><p>orgami scan reads what a repository declares about itself and stops at the door: manifests, deploy configuration, the URLs it writes down. That is the…</p></li>
+  <li><a href="/web">The whole map as one page</a><p>It is not a web app. README says "no daemon, no database, no web app" and that stays true: no server, no build step, no framework, no CDN, no network. It…</p></li>
+  <li><a href="/playbooks">The work that keeps coming round</a><p>A note holds one fact: the cause behind a misleading symptom, the step nobody wrote down. It is the right shape for something you learn once.</p></li>
+  <li><a href="/testing">Trying orgami</a><p>This is the page to follow if you were asked to try orgami and say what broke. It takes about fifteen minutes, needs a GitHub organization you belong to,…</p></li>
+  <li><a href="/live">What is actually running</a><p>The map is built from committed files: every edge carries the file:line it came from, and two people scanning the same organization get the same map.…</p></li>
+  <li><a href="/dns">What the org has an account with</a><p>orgami scan reads committed files, so it finds the vendors the code calls: a dependency on stripe, a SENTRY_DSN, a terraform provider. That is the…</p></li>
+  <li><a href="/advise">What you are paying for twice</a><p>orgami scan already finds the third parties an organization's code names — the package in the manifest, the variable in the env file, the hostname in the…</p></li>
+</ul>
+</article>
+</main>
+<footer class="foot">
+  <nav aria-label="Documentation">
+    <p><a href="/">orgami</a> · <a href="/docs">Documentation</a></p>
+    <ul>
+      <li><a href="/notes">Five people, one memory</a></li>
+      <li><a href="/give-claude-code-context-across-repos">How to give Claude Code context across all your repositories</a></li>
+      <li><a href="/map-dependencies-between-repos">How to map dependencies between repositories in a GitHub organization</a></li>
+      <li><a href="/install">Installing orgami by hand</a></li>
+      <li><a href="/layout">Layout</a></li>
+      <li><a href="/backstage-alternative">orgami vs Backstage</a></li>
+      <li><a href="/agents">Other agents</a></li>
+      <li><a href="/map">The map</a></li>
+      <li><a href="/depth">The symbol layer</a></li>
+      <li><a href="/web">The whole map as one page</a></li>
+      <li><a href="/playbooks">The work that keeps coming round</a></li>
+      <li><a href="/testing">Trying orgami</a></li>
+      <li><a href="/live">What is actually running</a></li>
+      <li><a href="/dns">What the org has an account with</a></li>
+      <li><a href="/advise">What you are paying for twice</a></li>
+    </ul>
+  </nav>
+</footer>
+<!-- Cloudflare Web Analytics: installed by hand because the zone's automatic injection never reached pages served from the Worker's assets. -->
+<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "2639f928d06e491984f916d70fa7e7cb"}'></script>
+</body>
+</html>

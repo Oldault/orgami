@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The work that keeps coming round — orgami</title>
+<meta name="description" content="A note holds one fact: the cause behind a misleading symptom, the step nobody wrote down. It is the right shape for something you learn once.">
+<link rel="canonical" href="https://orgami.dev/playbooks">
+<link rel="icon" href="/favicon.ico" sizes="48x48">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="apple-touch-icon" href="/brand/apple-touch-icon.png">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="orgami">
+<meta property="og:title" content="The work that keeps coming round — orgami">
+<meta property="og:description" content="A note holds one fact: the cause behind a misleading symptom, the step nobody wrote down. It is the right shape for something you learn once.">
+<meta property="og:url" content="https://orgami.dev/playbooks">
+<meta property="og:image" content="https://orgami.dev/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="The work that keeps coming round — orgami">
+<meta name="twitter:description" content="A note holds one fact: the cause behind a misleading symptom, the step nobody wrote down. It is the right shape for something you learn once.">
+<meta name="twitter:image" content="https://orgami.dev/og.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=Instrument+Sans:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/site.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "TechArticle",
+      "headline": "The work that keeps coming round",
+      "description": "A note holds one fact: the cause behind a misleading symptom, the step nobody wrote down. It is the right shape for something you learn once.",
+      "url": "https://orgami.dev/playbooks",
+      "dateModified": "2026-11-06",
+      "author": {
+        "@type": "Organization",
+        "name": "orgami",
+        "url": "https://orgami.dev/"
+      },
+      "publisher": {
+        "@type": "Organization",
+        "name": "orgami",
+        "url": "https://orgami.dev/"
+      },
+      "image": "https://orgami.dev/og.png",
+      "mainEntityOfPage": "https://orgami.dev/playbooks"
+    },
+    {
+      "@type": "BreadcrumbList",
+      "itemListElement": [
+        {
+          "@type": "ListItem",
+          "position": 1,
+          "name": "orgami",
+          "item": "https://orgami.dev/"
+        },
+        {
+          "@type": "ListItem",
+          "position": 2,
+          "name": "Docs",
+          "item": "https://orgami.dev/docs"
+        },
+        {
+          "@type": "ListItem",
+          "position": 3,
+          "name": "The work that keeps coming round",
+          "item": "https://orgami.dev/playbooks"
+        }
+      ]
+    }
+  ]
+}
+</script>
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header class="bar">
+  <a class="brand" href="/"><img src="/brand/logo-440.png" width="28" height="28" alt="">orgami</a>
+  <nav aria-label="Site">
+    <a href="/docs">Docs</a>
+    <a href="https://github.com/Oldault/orgami">GitHub</a>
+    <a href="/install">Install</a>
+  </nav>
+</header>
+<main id="content">
+<article class="doc">
+<h1 id="the-work-that-keeps-coming-round"><a class="anchor" href="#the-work-that-keeps-coming-round" aria-hidden="true" tabindex="-1">#</a>The work that keeps coming round</h1>
+<p>A note holds one fact: the cause behind a misleading symptom, the step nobody
+wrote down. It is the right shape for something you learn once.</p>
+<p>Most engineering work is not that shape. A repository holds thirty fetchers,
+twenty endpoints, a dozen jobs wired the same way, and the work is doing one
+more of them. Nothing about the fourth one is surprising, which is exactly why
+nobody writes it down — and so the fifth one starts where the first one did.</p>
+<p>A playbook is that missing artefact: how one <em>kind of change</em> is made in one
+repository. <code>RUNBOOK.md</code> says how a repository is run and shipped. A playbook
+says how a job inside it is done.</p>
+<h2 id="recording-an-instance"><a class="anchor" href="#recording-an-instance" aria-hidden="true" tabindex="-1">#</a>Recording an instance</h2>
+<p>You do not write a playbook. You record instances of the job, and the playbook
+follows.</p>
+<pre><code class="language-bash">orgami note --repo scraphome --tag pattern --topic broken-fetcher \
+  &quot;The Carmax fetcher stopped returning rows after the site moved its results
+   into a client-side table. src/fetchers/carmax.ts still parsed the server
+   HTML and got an empty list rather than throwing, so the job logged success.
+   Fixed by switching it to the headless path src/fetchers/copart.ts already
+   uses, then npm run build:worker.&quot;
+</code></pre>
+<p>Two things make it an instance rather than a note:</p>
+<ul>
+<li><code>--tag pattern</code> — this is a step in a procedure, not a standing fact.</li>
+<li><code>--topic &lt;name&gt;</code> — what the job is called. Two to four words, kebab-case,
+general enough that the next one files under the same topic:
+<code>broken-fetcher</code>, not <code>carmax-fetcher-timeout</code>.</li>
+</ul>
+<p>Write it as an instance: what the case looked like, what you did in order, what
+tripped you up, and which parts were particular to this one. Name the files, the
+commands and the error text.</p>
+<p><strong>Judge it by whether the job recurs, not by whether you were surprised.</strong>
+Tedious and undocumented is the point. The bar for a <code>gotcha</code> — was this
+non-obvious — is the wrong bar here and keeps everything out.</p>
+<h2 id="what-gets-written"><a class="anchor" href="#what-gets-written" aria-hidden="true" tabindex="-1">#</a>What gets written</h2>
+<p>The second instance under a topic writes the playbook, and every instance after
+that rewrites it. When the instance is typed with <code>orgami note</code>, or kept with
+<code>orgami drafts --keep</code>, the playbook is written in the background: the command
+says so as it starts, names the model, says that the topic&#39;s notes and the
+matching pull requests&#39; titles and bodies go to Claude, and logs to
+<code>&lt;company&gt;/cache/playbook.log</code>. <code>~/.orgami/&lt;company&gt;/map/playbooks/&lt;repo&gt;--&lt;topic&gt;.md</code>:</p>
+<pre><code class="language-bash">orgami playbooks                                  # every one recorded
+orgami playbook scraphome                         # every topic in one repo
+orgami playbook scraphome --topic broken-fetcher  # one, printed
+orgami playbook scraphome --topic broken-fetcher --force   # rewrite it now
+</code></pre>
+<p>It carries six sections: when you are in this case, what to check first, the
+procedure, the traps, how you know it worked, and what is not established. Each
+specific claim carries the note id or the <code>repo#123</code> it came from.</p>
+<p><code>ORGAMI_PLAYBOOK_MIN=3 orgami playbook &lt;repo&gt;</code> raises the threshold if two
+instances feels thin for your team.</p>
+<h2 id="why-this-one-is-written-by-a-model"><a class="anchor" href="#why-this-one-is-written-by-a-model" aria-hidden="true" tabindex="-1">#</a>Why this one is written by a model</h2>
+<p>Everything else in the map is derived. The graph carries the <code>file:line</code> behind
+every edge, the recaps have their numbers computed by <code>jq</code> before a model sees
+them, and a runbook quotes rather than summarises. A procedure cannot be
+computed out of committed files. It only exists in what the repeated instances
+had in common, and reading that out is a model&#39;s job.</p>
+<p>Three things keep it honest:</p>
+<ul>
+<li><strong>The evidence is printed underneath the prose</strong>, in full — the instances, the
+matching pull requests, the commands the repository actually has. If the two
+disagree, the evidence is right.</li>
+<li><strong>Every specific claim carries its source</strong> inline, so a step can be walked
+back to the note or the pull request that justifies it.</li>
+<li><strong>Holes are written as holes.</strong> Where the instances do not say how something
+was verified, the playbook says <code>TODO — the evidence does not say how</code> rather
+than inventing a plausible command. A hole a reader can see is worth more than
+a confident invention they cannot check.</li>
+</ul>
+<p>Treat a playbook the way you would treat a colleague&#39;s write-up: useful,
+specific, and worth checking against the file it names.</p>
+<h2 id="where-they-show-up"><a class="anchor" href="#where-they-show-up" aria-hidden="true" tabindex="-1">#</a>Where they show up</h2>
+<ul>
+<li>On the repo card and in what an agent is handed at session start, as a line
+naming the topics that exist.</li>
+<li>In <code>map/PLAYBOOKS.md</code>, one row per playbook with its instance count.</li>
+<li>In the docs repo after <code>orgami publish</code>, under <code>playbooks/</code>, so a teammate who
+never runs a scan still has them.</li>
+</ul>
+<h2 id="when-one-is-wrong"><a class="anchor" href="#when-one-is-wrong" aria-hidden="true" tabindex="-1">#</a>When one is wrong</h2>
+<p>Record the next instance — it rewrites the playbook. If a <em>fact</em> inside it is
+now wrong, supersede the note that carried it:</p>
+<pre><code class="language-bash">orgami note --supersede &lt;old-id&gt; &quot;what is true now&quot;
+orgami playbook scraphome --topic broken-fetcher --force
+</code></pre>
+<p>The superseded instance stops counting everywhere at once, and the rewrite is
+done from what is left.</p>
+<p class="src">Source: <a href="https://github.com/Oldault/orgami/blob/main/docs/playbooks.md">docs/playbooks.md</a> · updated 2026-11-06</p>
+</article>
+</main>
+<footer class="foot">
+  <nav aria-label="Documentation">
+    <p><a href="/">orgami</a> · <a href="/docs">Documentation</a></p>
+    <ul>
+      <li><a href="/notes">Five people, one memory</a></li>
+      <li><a href="/give-claude-code-context-across-repos">How to give Claude Code context across all your repositories</a></li>
+      <li><a href="/map-dependencies-between-repos">How to map dependencies between repositories in a GitHub organization</a></li>
+      <li><a href="/install">Installing orgami by hand</a></li>
+      <li><a href="/layout">Layout</a></li>
+      <li><a href="/backstage-alternative">orgami vs Backstage</a></li>
+      <li><a href="/agents">Other agents</a></li>
+      <li><a href="/map">The map</a></li>
+      <li><a href="/depth">The symbol layer</a></li>
+      <li><a href="/web">The whole map as one page</a></li>
+      <li><a href="/playbooks">The work that keeps coming round</a></li>
+      <li><a href="/testing">Trying orgami</a></li>
+      <li><a href="/live">What is actually running</a></li>
+      <li><a href="/dns">What the org has an account with</a></li>
+      <li><a href="/advise">What you are paying for twice</a></li>
+    </ul>
+  </nav>
+</footer>
+<!-- Cloudflare Web Analytics: installed by hand because the zone's automatic injection never reached pages served from the Worker's assets. -->
+<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "2639f928d06e491984f916d70fa7e7cb"}'></script>
+</body>
+</html>

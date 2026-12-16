@@ -1,0 +1,335 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Installing orgami by hand — orgami</title>
+<meta name="description" content="The one-command install in the README covers macOS, Linux, WSL and Windows. This page is for doing each step yourself, or for a machine where the…">
+<link rel="canonical" href="https://orgami.dev/install">
+<link rel="icon" href="/favicon.ico" sizes="48x48">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="apple-touch-icon" href="/brand/apple-touch-icon.png">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="orgami">
+<meta property="og:title" content="Installing orgami by hand — orgami">
+<meta property="og:description" content="The one-command install in the README covers macOS, Linux, WSL and Windows. This page is for doing each step yourself, or for a machine where the…">
+<meta property="og:url" content="https://orgami.dev/install">
+<meta property="og:image" content="https://orgami.dev/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Installing orgami by hand — orgami">
+<meta name="twitter:description" content="The one-command install in the README covers macOS, Linux, WSL and Windows. This page is for doing each step yourself, or for a machine where the…">
+<meta name="twitter:image" content="https://orgami.dev/og.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=Instrument+Sans:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/site.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "TechArticle",
+      "headline": "Installing orgami by hand",
+      "description": "The one-command install in the README covers macOS, Linux, WSL and Windows. This page is for doing each step yourself, or for a machine where the…",
+      "url": "https://orgami.dev/install",
+      "dateModified": "2026-11-06",
+      "author": {
+        "@type": "Organization",
+        "name": "orgami",
+        "url": "https://orgami.dev/"
+      },
+      "publisher": {
+        "@type": "Organization",
+        "name": "orgami",
+        "url": "https://orgami.dev/"
+      },
+      "image": "https://orgami.dev/og.png",
+      "mainEntityOfPage": "https://orgami.dev/install"
+    },
+    {
+      "@type": "BreadcrumbList",
+      "itemListElement": [
+        {
+          "@type": "ListItem",
+          "position": 1,
+          "name": "orgami",
+          "item": "https://orgami.dev/"
+        },
+        {
+          "@type": "ListItem",
+          "position": 2,
+          "name": "Docs",
+          "item": "https://orgami.dev/docs"
+        },
+        {
+          "@type": "ListItem",
+          "position": 3,
+          "name": "Installing orgami by hand",
+          "item": "https://orgami.dev/install"
+        }
+      ]
+    }
+  ]
+}
+</script>
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header class="bar">
+  <a class="brand" href="/"><img src="/brand/logo-440.png" width="28" height="28" alt="">orgami</a>
+  <nav aria-label="Site">
+    <a href="/docs">Docs</a>
+    <a href="https://github.com/Oldault/orgami">GitHub</a>
+    <a href="/install">Install</a>
+  </nav>
+</header>
+<main id="content">
+<article class="doc">
+<h1 id="installing-orgami-by-hand"><a class="anchor" href="#installing-orgami-by-hand" aria-hidden="true" tabindex="-1">#</a>Installing orgami by hand</h1>
+<p>The one-command install in the <a href="https://github.com/Oldault/orgami/blob/main/README.md">README</a> covers macOS, Linux, WSL
+and Windows. This page is for doing each step yourself, or for a machine where
+the bootstrap script cannot run.</p>
+<h2 id="1-dependencies"><a class="anchor" href="#1-dependencies" aria-hidden="true" tabindex="-1">#</a>1. Dependencies</h2>
+<p>Pick the line for your machine. <code>git</code> is assumed; everything else is one command.</p>
+<p><strong>macOS</strong> — <a href="https://brew.sh">Homebrew</a>:</p>
+<pre><code class="language-bash">brew install bash gh jq fzf gum
+</code></pre>
+<p>orgami needs bash 4.4 or newer and macOS ships 3.2, so the Homebrew <code>bash</code> has
+to come before <code>/bin</code> on <code>PATH</code> — open a new terminal after installing it.</p>
+<p><strong>Arch, Omarchy, Manjaro</strong>:</p>
+<pre><code class="language-bash">sudo pacman -S github-cli jq fzf gum python
+</code></pre>
+<p><strong>Debian, Ubuntu, WSL</strong> — <code>gh</code> and <code>gum</code> ship from their own repositories:</p>
+<pre><code class="language-bash">sudo apt update &amp;&amp; sudo apt install -y jq fzf python3 curl
+
+# GitHub CLI
+(type -p wget &gt;/dev/null || sudo apt install -y wget) \
+  &amp;&amp; sudo mkdir -p -m 755 /etc/apt/keyrings \
+  &amp;&amp; wget -qO- https://cli.github.com/packages/githubcli-archive-keyring.gpg \
+     | sudo tee /etc/apt/keyrings/githubcli-archive-keyring.gpg &gt;/dev/null \
+  &amp;&amp; sudo chmod go+r /etc/apt/keyrings/githubcli-archive-keyring.gpg \
+  &amp;&amp; echo &quot;deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main&quot; \
+     | sudo tee /etc/apt/sources.list.d/github-cli.list &gt;/dev/null \
+  &amp;&amp; sudo apt update &amp;&amp; sudo apt install -y gh
+
+# gum
+sudo mkdir -p /etc/apt/keyrings \
+  &amp;&amp; curl -fsSL https://repo.charm.sh/apt/gpg.key | sudo gpg --dearmor -o /etc/apt/keyrings/charm.gpg \
+  &amp;&amp; echo &quot;deb [signed-by=/etc/apt/keyrings/charm.gpg] https://repo.charm.sh/apt/ * *&quot; \
+     | sudo tee /etc/apt/sources.list.d/charm.list &gt;/dev/null \
+  &amp;&amp; sudo apt update &amp;&amp; sudo apt install -y gum
+</code></pre>
+<p><strong>Fedora</strong>:</p>
+<pre><code class="language-bash">sudo dnf install -y gh jq fzf gum python3
+</code></pre>
+<p><strong>Windows</strong> — orgami is bash. Use <a href="https://learn.microsoft.com/windows/wsl/install">WSL</a>,
+then follow the Ubuntu line above inside it:</p>
+<pre><code class="language-powershell">wsl --install
+</code></pre>
+<p>Git Bash also works for the CLI, but WSL is the path with a working weekly
+schedule. If you drive orgami from Windows-native Cursor or Claude Code, point
+hook commands at <code>wsl.exe bash -lc &quot;...&quot;</code>.</p>
+<p>Nothing above is guessed at install time: <code>install.sh</code> checks each tool and
+prints the exact command for <em>your</em> package manager if one is missing.</p>
+<table>
+<thead>
+<tr>
+<th>Tool</th>
+<th>Needed for</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>bash</code> 4.4+</td>
+<td>everything — older versions are refused at start</td>
+</tr>
+<tr>
+<td><code>gh</code>, <code>git</code></td>
+<td>everything</td>
+</tr>
+<tr>
+<td><code>jq</code> 1.6+</td>
+<td>everything — 1.7 or newer recommended: <code>orgami doc</code> runs several times faster. CI tests 1.6 and 1.7.1 in its <code>jq-compat</code> job</td>
+</tr>
+<tr>
+<td><code>fzf</code> 0.29+</td>
+<td><code>orgami view</code>, the terminal map browser</td>
+</tr>
+<tr>
+<td><code>gum</code></td>
+<td><code>orgami init</code> and the menu — flags work without it</td>
+</tr>
+<tr>
+<td><code>python3</code></td>
+<td>optional: <code>orgami mcp</code> (the MCP server, including the one the Claude Code plugin starts) and <code>orgami depth</code></td>
+</tr>
+<tr>
+<td><code>claude</code></td>
+<td>optional: the recap and decision mining, <code>orgami daily</code>, session notes, playbooks, <code>doc --narrate</code>, <code>review --auto</code></td>
+</tr>
+</tbody></table>
+<p><code>orgami doctor</code> checks all of these, and the <code>gh</code> sign-in, and prints the fix
+for whatever is missing.</p>
+<h2 id="2-sign-in-to-github"><a class="anchor" href="#2-sign-in-to-github" aria-hidden="true" tabindex="-1">#</a>2. Sign in to GitHub</h2>
+<pre><code class="language-bash">gh auth login
+</code></pre>
+<h2 id="3-install-orgami"><a class="anchor" href="#3-install-orgami" aria-hidden="true" tabindex="-1">#</a>3. Install orgami</h2>
+<p><strong>In Claude Code</strong> — this also gives you the skill, <code>/orgami:context</code>,
+<code>/orgami:note</code> and the session hook:</p>
+<pre><code>/plugin marketplace add Oldault/orgami
+/plugin install orgami@orgami
+</code></pre>
+<p>or the same in one command:</p>
+<pre><code>/plugin install orgami --marketplace Oldault/orgami
+</code></pre>
+<p>then, once, to put the CLI on your PATH:</p>
+<pre><code class="language-bash">~/.claude/plugins/marketplaces/orgami/install.sh
+</code></pre>
+<p><strong>Anywhere else</strong> — Cursor, opencode, a plain terminal, a server that only runs
+the weekly job:</p>
+<pre><code class="language-bash">git clone https://github.com/Oldault/orgami ~/orgami
+cd ~/orgami &amp;&amp; ./install.sh
+</code></pre>
+<h2 id="4-staying-up-to-date"><a class="anchor" href="#4-staying-up-to-date" aria-hidden="true" tabindex="-1">#</a>4. Staying up to date</h2>
+<p>Two copies of orgami end up on a machine and neither updates itself: the clone
+that owns the CLI on your PATH, and the clone Claude Code keeps for the plugin —
+the skill, the slash commands and the session hooks. They drift apart silently,
+and the symptom is a fix you know landed doing nothing.</p>
+<pre><code class="language-bash">orgami update          # move both, and relink whatever is new
+orgami update --check  # what you would get, without taking it
+</code></pre>
+<p>It runs on its own too: once a day at session start, detached, and again at the
+start of the weekly timer. The next session says what moved, once. It moves
+<em>every</em> copy on the machine, not the one that happens to be running — a plugin
+hook executes the plugin&#39;s copy while the CLI on your PATH is a different clone
+entirely, and updating only one of them is how the other stays a fortnight
+behind. The CLI on your PATH counts only when it lives under <code>$HOME</code>: run with
+<code>HOME</code> pointed at a scratch directory, <code>orgami update</code> leaves the real clone
+alone and moves only the copy you ran.</p>
+<p>A CLI old enough to need updating has no <code>orgami update</code> in it, so the session
+hook falls back to the plugin&#39;s copy, which moves both. That closes the loop:
+whichever copy is current updates the other, and there is no manual first step
+on a machine that has the plugin.</p>
+<p>It refuses any checkout with uncommitted work, commits of its own, or no
+upstream, and it never pulls Claude Code&#39;s clone directly. For the plugin it
+refreshes the marketplace (<code>claude plugin marketplace update orgami</code>), then
+moves the installed plugin (<code>claude plugin update orgami@orgami</code>), and reports
+it only when the installed version changed. <code>orgami update --check</code> lists the
+plugin with its own state. Between releases the plugin stays on the release
+version while the CLI clone moves per commit, and <code>orgami doctor</code> does not warn
+about that.</p>
+<p>Turn it off with <code>ORGAMI_AUTOUPDATE=0</code>, or <code>&quot;auto_update&quot;: false</code> in
+<code>~/.orgami/config.json</code>.</p>
+<h3 id="pinning-a-release"><a class="anchor" href="#pinning-a-release" aria-hidden="true" tabindex="-1">#</a>Pinning a release</h3>
+<p>The one-line install follows <code>main</code>, and so does auto-update. To hold a team on
+a release you have read, fetch the installer from that tag and tell it the tag:</p>
+<pre><code class="language-bash">curl -fsSL https://raw.githubusercontent.com/Oldault/orgami/v1.3.1/bootstrap.sh | ORGAMI_REF=v1.3.1 bash
+</code></pre>
+<pre><code class="language-powershell">$env:ORGAMI_REF = &#39;v1.3.1&#39;; irm https://raw.githubusercontent.com/Oldault/orgami/v1.3.1/bootstrap.ps1 | iex
+</code></pre>
+<p>The script that runs and the code it installs both come from the tag. The clone
+is left on the tag, with no branch to follow, so <code>orgami update</code> and the daily
+auto-update leave it where it is and say it tracks no upstream branch. Run the
+installer again with a newer <code>ORGAMI_REF</code> to move it, or with none to put it
+back on <code>main</code>. Tags are listed at
+<a href="https://github.com/Oldault/orgami/tags">github.com/Oldault/orgami/tags</a>.</p>
+<h3 id="working-on-orgami-itself"><a class="anchor" href="#working-on-orgami-itself" aria-hidden="true" tabindex="-1">#</a>Working on orgami itself</h3>
+<p>Point both installs at your checkout, and an edit is live in the next session
+with no commit, push or pull in between:</p>
+<pre><code class="language-bash">cd ~/path/to/orgami
+orgami update --dev
+</code></pre>
+<p>That links the CLI to the checkout and swaps the Claude Code marketplace from
+GitHub to the local path. To go back:</p>
+<pre><code class="language-bash">claude plugin marketplace remove orgami
+claude plugin marketplace add Oldault/orgami
+</code></pre>
+<h2 id="5-removing-it"><a class="anchor" href="#5-removing-it" aria-hidden="true" tabindex="-1">#</a>5. Removing it</h2>
+<pre><code class="language-bash">orgami uninstall --dry-run     # list what it would remove
+orgami uninstall               # remove it, after asking; --yes with no terminal
+orgami uninstall --purge       # also ~/.orgami and the clone in ~/.local/share/orgami
+</code></pre>
+<p>It removes what orgami installed — the PATH link, completions, the skill link,
+the systemd or launchd timers, its crontab line, its Cursor hook and MCP
+entries, git-hook lines, the Claude Code plugin and its marketplace — and never
+the docs repo or anything published. <code>--purge</code> leaves the clone if it has
+uncommitted changes. It finishes by removing the directories orgami used when
+they are left empty (<code>~/.local/bin</code>, <code>~/.claude/skills</code>,
+<code>~/.config/systemd/user</code>, and so on); a directory with anything else in it
+stays.</p>
+<h2 id="6-point-it-at-an-organization"><a class="anchor" href="#6-point-it-at-an-organization" aria-hidden="true" tabindex="-1">#</a>6. Point it at an organization</h2>
+<pre><code class="language-bash">orgami init     # map one yourself — pick the org, it does the rest
+orgami init &lt;name&gt; --org &lt;github-org&gt; --no-docs   # the same, with no questions
+orgami join     # or pick up one a colleague already mapped, no scan needed
+</code></pre>
+<p>It maps a GitHub organization, not a personal account. To try it on a public
+one: <code>orgami init demo --org honojs --no-docs &amp;&amp; orgami scan &amp;&amp; orgami brief hono</code>.</p>
+<h2 id="7-optional-once-per-organization"><a class="anchor" href="#7-optional-once-per-organization" aria-hidden="true" tabindex="-1">#</a>7. Optional, once per organization</h2>
+<pre><code class="language-bash">orgami schedule                # weekly, on systemd or launchd, cron line elsewhere
+orgami agents --cursor-hook    # Cursor injects the context every session
+orgami mcp --config cursor     # or opencode, codex, windsurf, zed, vscode
+</code></pre>
+<h2 id="what-the-bootstrap-script-does"><a class="anchor" href="#what-the-bootstrap-script-does" aria-hidden="true" tabindex="-1">#</a>What the bootstrap script does</h2>
+<ul>
+<li>installs any of <code>git gh jq fzf gum python3</code> you are missing, through Homebrew,
+pacman, apt, dnf or winget — adding the GitHub CLI and Charm apt repositories
+when the distribution needs them, with <code>curl</code> and <code>gnupg</code> installed first
+for their keys. apt runs non-interactively, so a question from a package
+never reads the piped script as its answer</li>
+<li>stops at the first command that fails, with a message naming that command;
+run it again once that is fixed</li>
+<li>warns when the <code>jq</code> on <code>PATH</code> is older than 1.6</li>
+<li>when <code>~/.local/bin</code> is not on <code>PATH</code> and no shell profile adds it, asks
+whether to add it to your shell&#39;s profile (<code>~/.bashrc</code>, plus <code>~/.bash_profile</code>
+or <code>~/.profile</code> for login shells on Linux; <code>~/.zshrc</code>; fish&#39;s
+<code>config.fish</code>). With no terminal to ask on it prints the exact line instead;
+<code>--path</code> / <code>--no-path</code> (or <code>ORGAMI_PATH=1</code> / <code>0</code>) decide without asking. The
+line checks <code>PATH</code> first, so a second run adds nothing</li>
+<li>clones orgami to <code>~/.local/share/orgami</code> (at the release <code>--ref</code> or
+<code>ORGAMI_REF</code> names, when one does) and links <code>orgami</code> into <code>~/.local/bin</code></li>
+<li>on macOS, installs a newer bash with Homebrew when the one on <code>PATH</code> is older
+than 4.4, and says to open a new terminal</li>
+<li><strong>Claude Code</strong>, if present: adds the marketplace and installs the plugin, so
+the skill, <code>/orgami:context</code>, <code>/orgami:note</code>, the session hooks and the
+<code>orgami_*</code> MCP tools come with it; it then removes any
+<code>~/.claude/skills/orgami</code> link an earlier install made, so the skill is not
+loaded twice</li>
+<li><strong>Cursor</strong>, if present: asks first, then installs the <code>sessionStart</code> hook for
+every project and registers the MCP server in <code>~/.cursor/mcp.json</code>. With no
+terminal to ask on it leaves Cursor alone and prints the command to wire it
+later; <code>--cursor</code> / <code>--no-cursor</code> (or <code>ORGAMI_CURSOR=1</code> / <code>0</code>) decide without
+asking</li>
+<li>installs the weekly timer units</li>
+</ul>
+<p><code>--dry-run</code> prints every step without touching anything. <code>--no-deps</code> and
+<code>--no-editors</code> skip those parts. On Windows the PowerShell script prefers WSL
+when it is installed, and otherwise sets up Git for Windows and runs the same
+bash installer inside it.</p>
+<p class="src">Source: <a href="https://github.com/Oldault/orgami/blob/main/docs/install.md">docs/install.md</a> · updated 2026-11-06</p>
+</article>
+</main>
+<footer class="foot">
+  <nav aria-label="Documentation">
+    <p><a href="/">orgami</a> · <a href="/docs">Documentation</a></p>
+    <ul>
+      <li><a href="/notes">Five people, one memory</a></li>
+      <li><a href="/give-claude-code-context-across-repos">How to give Claude Code context across all your repositories</a></li>
+      <li><a href="/map-dependencies-between-repos">How to map dependencies between repositories in a GitHub organization</a></li>
+      <li><a href="/install">Installing orgami by hand</a></li>
+      <li><a href="/layout">Layout</a></li>
+      <li><a href="/backstage-alternative">orgami vs Backstage</a></li>
+      <li><a href="/agents">Other agents</a></li>
+      <li><a href="/map">The map</a></li>
+      <li><a href="/depth">The symbol layer</a></li>
+      <li><a href="/web">The whole map as one page</a></li>
+      <li><a href="/playbooks">The work that keeps coming round</a></li>
+      <li><a href="/testing">Trying orgami</a></li>
+      <li><a href="/live">What is actually running</a></li>
+      <li><a href="/dns">What the org has an account with</a></li>
+      <li><a href="/advise">What you are paying for twice</a></li>
+    </ul>
+  </nav>
+</footer>
+<!-- Cloudflare Web Analytics: installed by hand because the zone's automatic injection never reached pages served from the Worker's assets. -->
+<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "2639f928d06e491984f916d70fa7e7cb"}'></script>
+</body>
+</html>
