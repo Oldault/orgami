@@ -151,7 +151,7 @@ run_auto "$proj/main-session.jsonl" >/dev/null || fail "note-auto on NONE exited
 tail -1 "$log" | grep -q 'main-session nothing durable$' || fail "NONE should be logged, got: $(tail -1 "$log")"
 answer 'API Error: Overloaded'
 run_auto "$proj/main-session.jsonl" >/dev/null || fail "note-auto on an error exited $?"
-tail -1 "$log" | grep -q 'dropped: ' || fail "an error answer should be logged as dropped, got: $(tail -1 "$log")"
+tail -1 "$log" | grep -q 'failed: the model call failed' || fail "an error answer should be logged as a failed call, got: $(tail -1 "$log")"
 
 # --- the day's cap: status 3, logged, and the hook takes its marker off -----------------------
 

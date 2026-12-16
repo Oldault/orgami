@@ -51,11 +51,33 @@ autonote_cap_reached() {
 # autonote_log <transcript> <outcome> — one line per session read, in the
 # company's cache: what the reading came to. A run is detached and every
 # failure in it was silent, so a machine that drafted nothing for days could
-# not say whether the sessions held nothing or the reading broke. Kept small.
+# not say whether the sessions held nothing or the reading broke. Kept small:
+# past 2000 lines the oldest half goes, rather than all of it, because doctor
+# reads the last week back out of it.
 autonote_log() {
-  local f="$DIR/cache/autonote.log"
-  [[ ! -f $f || $(wc -c <"$f") -lt 100000 ]] || : >"$f"
+  local f="$DIR/cache/autonote.log" tmp
+  AUTONOTE_LOGGED=1
+  if [[ -f $f && $(wc -l <"$f") -gt 2000 ]] && tmp=$(mktemp "$f.XXXXXX" 2>/dev/null); then
+    { tail -n 1000 "$f" >"$tmp" && mv "$tmp" "$f"; } 2>/dev/null || rm -f "$tmp"
+  fi
   printf '%s %s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(basename "$1" .jsonl)" "$2" >>"$f" 2>/dev/null || true
+}
+
+# autonote_failed <transcript> <where> <reason> — the session could not be read
+# for a reason that is not in the session: the model call failed, claude is
+# missing, the run stopped short.
+autonote_failed() {
+  autonote_log "$1" "failed: $3"
+  return 0
+}
+
+# The EXIT trap of a reading. A run that stops before an outcome — a die, a
+# command failing under errexit — still leaves its line, as a failure.
+autonote_stopped() {
+  local rc=$1 later=0
+  [[ ${AUTONOTE_LOGGED:-1} == 0 ]] || return 0
+  autonote_failed "$AUTONOTE_TRANSCRIPT" "$AUTONOTE_WHERE" "stopped before an outcome (exit $rc)" || later=$?
+  [[ $later != 3 ]] || exit 3
 }
 
 # autonote_id <dir> <stamp-author> <first line> — an id no draft in <dir> has.
@@ -175,7 +197,12 @@ cmd_note_auto() {
     return 0
   fi
 
-  autonote_worth_reading "$transcript" || return 0
+  # From here on every way out leaves a line in the log, a crash included.
+  AUTONOTE_LOGGED=0 AUTONOTE_TRANSCRIPT=$transcript AUTONOTE_WHERE=$where
+  trap 'autonote_stopped $?' EXIT
+
+  autonote_worth_reading "$transcript" ||
+    { autonote_log "$transcript" "skipped: under 40 records, or no edit or command in it"; return 0; }
   # 3, not 0: the sweep has to tell "there was nothing in it" from "not today",
   # so that a session held back by the cap is read tomorrow instead of lost.
   if autonote_cap_reached; then
@@ -183,21 +210,34 @@ cmd_note_auto() {
     return 3
   fi
 
-  need claude
+  if ! command -v claude >/dev/null; then
+    autonote_failed "$transcript" "$where" "claude is not on PATH"
+    return
+  fi
   local model
   model=$(cfg note_model claude-sonnet-5)
 
-  local digest out
-  digest=$(autonote_digest "$transcript")
+  # A digest that fails part-way is empty, never half-redacted: the redaction
+  # reads all of its input before it writes.
+  local digest out err rc=0 why
+  digest=$(autonote_digest "$transcript") || true
   [[ ${#digest} -gt 400 ]] || { autonote_log "$transcript" "too short to read"; return 0; }
 
+  err=$(mktemp)
   out=$( {
     cat "$ROOT/prompts/autonote.md"
     printf '\n\nTHE SESSION\n"""\n%s\n"""\n' "$digest"
-  } | model_call "$model" 2>/dev/null || true)
+  } | model_call "$model" 2>"$err") || rc=$?
+  # What the failure said, on one line: claude's stderr, else its answer.
+  why=$({ cat "$err"; printf '%s\n' "$out"; } | grep -m1 '[^[:space:]]' | cut -c1-120 || true)
+  rm -f "$err"
 
+  if [[ $rc != 0 ]] || ! model_output_ok "$out" .; then
+    autonote_failed "$transcript" "$where" "the model call failed (exit $rc)${why:+: $why}"
+    return
+  fi
   [[ $out == NONE* ]] && { autonote_log "$transcript" "nothing durable"; return 0; }
-  model_output_ok "$out" '^NOTE:' || { autonote_log "$transcript" "dropped: the model's answer was an error or had no NOTE:"; return 0; }
+  model_output_ok "$out" '^NOTE:' || { autonote_log "$transcript" "dropped: the model's answer had no NOTE:"; return 0; }
 
   local repo tag topic body
   repo=$(sed -n 's/^REPO:[[:space:]]*//p' <<<"$out" | head -1 | tr -d ' ')
@@ -248,7 +288,10 @@ cmd_note_auto() {
     publish=1
     dest="$DIR/notes"
   fi
-  mkdir -p "$dest"
+  mkdir -p "$dest" 2>/dev/null || {
+    autonote_log "$transcript" "dropped: $dest could not be created"
+    return 0
+  }
 
   local file
   file=$(autonote_write "$dest" "$body" "$repo" "$topic" "$tag") || {

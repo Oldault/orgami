@@ -6,7 +6,10 @@
 #     `| head -1` killed the sweep with SIGPIPE before anything was marked, and
 #     every later sweep died on the same transcript;
 #   - a checkout whose .claude/settings.json sets ORGAMI_AUTONOTE=0 is not read
-#     by a sweep started elsewhere, and the skip is logged with the file.
+#     by a sweep started elsewhere, and the skip is logged with the file;
+#   - every reading leaves one line in cache/autonote.log: a model call that
+#     exits non-zero, a missing claude, a draft folder that cannot be made,
+#     and a run that dies before any outcome.
 #
 # A stub `claude` answers; transcripts live under a scratch CLAUDE_CONFIG_DIR.
 # No organization, no token, no network.
@@ -84,4 +87,37 @@ echo '{"env":{"ORGAMI_AUTONOTE":"1"}}' >"$tmp/work/.claude/settings.local.json"
 (source "$ROOT/lib/autonote.sh"; ! autonote_off_in "$tmp/work") || fail "settings.local.json should win over settings.json"
 rm -rf "$tmp/work/.claude"
 
-echo "autonote_reliable: a long transcript is read, not the end of the sweep; an opted-out checkout stays unread"
+# --- every reading leaves its line -------------------------------------------------
+
+auto() { (cd "$tmp/work" && "$ROOT/bin/orgami" note-auto "$1" "$tmp/work" </dev/null >/dev/null 2>&1); }
+transcript "$proj/s1.jsonl" 60
+last() { tail -1 "$log"; }
+
+printf '#!/usr/bin/env bash\n[[ ${1:-} == --help ]] && exit 0\ncat >/dev/null\necho "rate limited, try later" >&2\nexit 1\n' >"$tmp/bin/claude"
+auto "$proj/s1.jsonl" || true
+last | grep -q ' s1 failed: the model call failed (exit 1): rate limited, try later$' ||
+  fail "a failing model call should be logged with what it said, got: $(last)"
+
+mv "$tmp/bin/claude" "$tmp/claude.off"
+PATH="$tmp/bin:/usr/bin:/bin" auto "$proj/s1.jsonl" || true
+last | grep -q ' s1 failed: claude is not on PATH$' || fail "a missing claude should be logged, got: $(last)"
+mv "$tmp/claude.off" "$tmp/bin/claude"
+
+answer $'REPO: api\nTAG: gotcha\nNOTE: The export needs the VAT number.'
+: >"$home/notes/draft"
+auto "$proj/s1.jsonl" || true
+last | grep -q ' s1 dropped: .*notes/draft could not be created$' || fail "an unwritable draft folder should be logged, got: $(last)"
+rm -f "$home/notes/draft"
+
+# A run that dies before any outcome, here at the cap.
+(
+  cd "$tmp/work"
+  source "$ROOT/lib/common.sh"
+  source "$ROOT/lib/notes.sh"
+  source "$ROOT/lib/autonote.sh"
+  autonote_cap_reached() { die "boom"; }
+  cmd_note_auto "$proj/s1.jsonl" "$tmp/work"
+) >/dev/null 2>&1 || true
+last | grep -q ' s1 failed: stopped before an outcome (exit 1)$' || fail "a run that died should be logged, got: $(last)"
+
+echo "autonote_reliable: a long transcript is read, not the end of the sweep; an opted-out checkout stays unread, every reading logged"
